@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 410" width="1120" height="410" role="img" aria-label="Cross-Commit Behavioral Diff">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1120"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="redZone" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2a121d"/>
+      <stop offset="100%" stop-color="#1a0f18"/>
+    </linearGradient>
+    <linearGradient id="greenZone" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0d2624"/>
+      <stop offset="100%" stop-color="#0e1b26"/>
+    </linearGradient>
+    <linearGradient id="amberZone" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#2b1f0e"/>
+      <stop offset="100%" stop-color="#1f1a14"/>
+    </linearGradient>
+    <linearGradient id="blueZone" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#10233d"/>
+      <stop offset="100%" stop-color="#121b2e"/>
+    </linearGradient>
+    <filter id="cardShadow" x="-4%" y="-4%" width="108%" height="114%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#000000" flood-opacity="0.35"/>
+    </filter>
+    <marker id="arrMuted" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#64748b"/>
+    </marker>
+    <marker id="arrCyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#38bdf8"/>
+    </marker>
+    <marker id="arrEmerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#34d399"/>
+    </marker>
+    <marker id="arrRose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#fb7185"/>
+    </marker>
+    <marker id="arrAmber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#fbbf24"/>
+    </marker>
+    <marker id="arrViolet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#a78bfa"/>
+    </marker>
+    <style>
+      .t-sans { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif; }
+      .t-mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="1118" height="408" rx="16" fill="url(#bgGrad)" stroke="#26334d" stroke-width="1.5"/>
+  <rect x="24" y="20" width="6" height="40" rx="3" fill="#a78bfa"/>
+  <text x="42" y="36" class="t-mono" font-size="11" font-weight="700" letter-spacing="0.8" fill="#a78bfa">REFACTOR SAFETY PROOF</text>
+  <text x="42" y="57" class="t-sans" font-size="20" font-weight="700" fill="#f1f5f9">Cross-Commit Diff: Did This Refactor Break Anything?</text>
+  <text x="1092" y="55" text-anchor="end" class="t-sans" font-size="12.5" fill="#94a3b8">Runs on a tiny ~20-line RAM fake world (never your real DB!)</text>
+  <line x1="24" y1="74" x2="1096" y2="74" stroke="#26334d" stroke-width="1"/>
+  <rect x="28" y="102" width="236" height="96" rx="12" fill="#162033" stroke="#60a5fa" stroke-width="1.4" filter="url(#cardShadow)"/>
+  <rect x="44" y="116" width="134" height="24" rx="12" fill="#172554" stroke="#60a5fa" stroke-width="1"/>
+  <text x="111.0" y="132" text-anchor="middle" class="t-mono" font-size="11" font-weight="700" fill="#60a5fa">COMMIT A</text>
+  <text x="44" y="162" class="t-mono" font-size="14" font-weight="700" fill="#f1f5f9">origin/main</text>
+  <text x="44" y="182" class="t-sans" font-size="11.5" fill="#94a3b8">Extracted cleanly via git archive</text>
+  <rect x="28" y="254" width="236" height="96" rx="12" fill="#162033" stroke="#a78bfa" stroke-width="1.4" filter="url(#cardShadow)"/>
+  <rect x="44" y="268" width="134" height="24" rx="12" fill="#2e1065" stroke="#a78bfa" stroke-width="1"/>
+  <text x="111.0" y="284" text-anchor="middle" class="t-mono" font-size="11" font-weight="700" fill="#a78bfa">COMMIT B</text>
+  <text x="44" y="314" class="t-mono" font-size="14" font-weight="700" fill="#f1f5f9">Your PR Branch</text>
+  <text x="44" y="334" class="t-sans" font-size="11.5" fill="#94a3b8">e.g. 600-line AI code cleanup</text>
+  <line x1="264" y1="150" x2="296" y2="150" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrCyan)"/>
+  <line x1="264" y1="302" x2="296" y2="302" stroke="#a78bfa" stroke-width="2" marker-end="url(#arrViolet)"/>
+  <rect x="300" y="102" width="286" height="96" rx="12" fill="#121e33" stroke="#26334d" stroke-width="1.3"/>
+  <text x="316" y="128" class="t-sans" font-size="13" font-weight="700" fill="#f1f5f9">160 actions on tiny RAM fake world</text>
+  <text x="316" y="150" class="t-mono" font-size="11" fill="#38bdf8">(hashBefore, action, result, hashAfter)</text>
+  <text x="316" y="176" class="t-sans" font-size="11.5" fill="#94a3b8">Every field of the RAM world hashed (~0.05 ms)</text>
+  <rect x="300" y="254" width="286" height="96" rx="12" fill="#181633" stroke="#26334d" stroke-width="1.3"/>
+  <text x="316" y="280" class="t-sans" font-size="13" font-weight="700" fill="#f1f5f9">Exact same 160 actions on PR</text>
+  <text x="316" y="302" class="t-mono" font-size="11" fill="#a78bfa">(hashBefore, action, result, hashAfter)</text>
+  <text x="316" y="328" class="t-sans" font-size="11.5" fill="#94a3b8">No hidden field missed · sorted keys</text>
+  <path d="M 586 150 C 618 150, 618 226, 646 226" fill="none" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrCyan)"/>
+  <path d="M 586 302 C 618 302, 618 226, 646 226" fill="none" stroke="#a78bfa" stroke-width="2" marker-end="url(#arrViolet)"/>
+  <rect x="650" y="176" width="142" height="100" rx="14" fill="#1e293b" stroke="#f1f5f9" stroke-opacity="0.4" stroke-width="1.5" filter="url(#cardShadow)"/>
+  <text x="721" y="216" text-anchor="middle" class="t-mono" font-size="14" font-weight="700" fill="#f1f5f9">crux diff</text>
+  <text x="721" y="238" text-anchor="middle" class="t-sans" font-size="11.5" fill="#94a3b8">Compare all</text>
+  <text x="721" y="255" text-anchor="middle" class="t-sans" font-size="11.5" fill="#94a3b8">160 steps</text>
+  <path d="M 792 206 C 822 206, 822 152, 850 152" fill="none" stroke="#34d399" stroke-width="2.2" marker-end="url(#arrEmerald)"/>
+  <path d="M 792 246 C 822 246, 822 302, 850 302" fill="none" stroke="#fb7185" stroke-width="2.2" marker-end="url(#arrRose)"/>
+  <rect x="854" y="102" width="238" height="100" rx="12" fill="#063b2f" stroke="#34d399" stroke-width="1.6" filter="url(#cardShadow)"/>
+  <rect x="870" y="116" width="152" height="24" rx="12" fill="#022c22" stroke="#34d399" stroke-width="1"/>
+  <text x="946.0" y="132" text-anchor="middle" class="t-mono" font-size="11" font-weight="700" fill="#34d399">0 DIFFERENCES</text>
+  <text x="870" y="162" class="t-sans" font-size="13.5" font-weight="700" fill="#f1f5f9">AUTO-MERGE [REFACTOR]</text>
+  <text x="870" y="182" class="t-sans" font-size="11.5" fill="#a7f3d0">0 min human review needed</text>
+  <rect x="854" y="252" width="238" height="100" rx="12" fill="#3b1122" stroke="#fb7185" stroke-width="1.6" filter="url(#cardShadow)"/>
+  <rect x="870" y="266" width="152" height="24" rx="12" fill="#280915" stroke="#fb7185" stroke-width="1"/>
+  <text x="946.0" y="282" text-anchor="middle" class="t-mono" font-size="11" font-weight="700" fill="#fb7185">1+ DIFFERENCE</text>
+  <text x="870" y="312" class="t-sans" font-size="13.5" font-weight="700" fill="#f1f5f9">PR BLOCKED IN CI</text>
+  <text x="870" y="332" class="t-sans" font-size="11.5" fill="#fecdd3">Prints exact changed step</text>
+</svg>

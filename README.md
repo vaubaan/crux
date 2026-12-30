@@ -5,6 +5,10 @@
 [![Zero Magic](https://img.shields.io/badge/Runtime%20Magic-Zero-1e293b.svg)](#4-what-createcruxapp-actually-does-your-apps-single-front-door)
 [![12 Guardrails](https://img.shields.io/badge/Guardrails-12%20Automated%20Checks-7c3aed.svg)](#6-the-12-automated-guardrails-plain-english--ci-codes)
 
+<p align="center">
+  <strong>🇬🇧 English</strong> &nbsp;·&nbsp; <a href="./README.fr.md">🇫🇷 Français</a> &nbsp;·&nbsp; <a href="./docs/diagrams.html">Interactive SVG Gallery (EN / FR)</a>
+</p>
+
 > **Review the crux. Prove the rest.**
 
 If you code with AI agents (Cursor, Claude Code, Codex, Antigravity), you already know the two new bottlenecks:
@@ -21,26 +25,9 @@ If you code with AI agents (Cursor, Claude Code, Codex, Antigravity), you alread
 
 ## Before vs. After `@vaubaan/crux`
 
-```mermaid
-flowchart LR
-    subgraph BEFORE["BEFORE: Too Many Giant PRs + Slow Flaky CI"]
-        direction TB
-        B1["14 AI PRs/week (600-1,400 lines of routes, SDK calls & mocks)"]
-        B2["25-45 min CI (Docker + Brittle Mock Tests + Flaky Browser E2E)"]
-        B3["Exhausted Devs Click Approve Without Reading"]
-        B4["2am Prod Bugs (Leaked Emails, Fake Webhooks, Rogue AI Refunds)"]
-        B1 --> B2 --> B3 --> B4
-    end
-
-    subgraph AFTER["AFTER @vaubaan/crux: Rare, 2-Min Reviews + 10x Faster CI"]
-        direction TB
-        A1["[REFACTOR] PRs (Code Cleanups)"] -->|"Proved 0 Behavior Change (5s CI)"| A1R["AUTO-MERGED (0 min Human Review)"]
-        A2["[IMPL] PRs (Features & Bugfixes)"] -->|"12 Guardrails + 200 Bad-Day Sims + 7 Fake Hackers"| A2R["2-Min Visual Check (crux-board.html)"]
-        A3["[LAW] / [PLATFORM] PRs (Rare)"] -->|"Short Plain-English Rules + Visual Permission Diff"| A3R["5-Min Focused Human Decision"]
-    end
-
-    BEFORE -.->|"Adopt one feature at a time (skills/migrate-to-crux/SKILL.md)"| AFTER
-```
+<p align="center">
+  <img src="./docs/assets/en/01-before-after.svg" alt="Before vs. After @vaubaan/crux: from 14 giant PRs per week to rare 2-minute high-signal reviews and 10x faster CI" width="100%" />
+</p>
 
 | Typical 1-Week AI-Assisted Sprint | Before `@vaubaan/crux` | After `@vaubaan/crux` |
 |---|---|---|
@@ -64,31 +51,9 @@ Why is normal CI so slow? Because when your business logic is mixed with `fetch(
    Stop maintaining hundreds of mocked unit tests that break every time you rename a helper, and stop enforcing arbitrary `% line coverage` numbers (AI hits 95% coverage easily without proving anything). Keep real checks: **100% of business rules survive chaos + all 4 attacker classes get blocked**.
 3. **Run CI in 3 Speed Tiers** (you still keep real DB/Stripe/browser tests — you just stop running the slow ones on every single commit!):
 
-```mermaid
-flowchart TB
-    subgraph T1["TIER 1: Every PR Push (~5-15 seconds, Blocking)"]
-        direction LR
-        C1["Build / Typecheck"]
-        C2["12 Safety Guardrails (crux lint)"]
-        C3["PR Lock Check (crux pr-check)"]
-        C4["200 Bad-Day Stress Tests (crux verify, ~0.2s)"]
-        C5["Did Refactor Break Anything? (crux diff) -> Auto-Merge [REFACTOR]"]
-        C6["Upload Visual Report (crux-board.html)"]
-        C1 --> C2 --> C3 --> C4 --> C5 --> C6
-    end
-
-    subgraph T2["TIER 2: Before Merge / Release (~2-4 min)"]
-        direction LR
-        M1["Real-Infra Smoke Tests (Real Postgres RLS, Stripe Test Mode, HTTP Adapters)"]
-    end
-
-    subgraph T3["TIER 3: Nightly / Post-Deploy (Background, Non-Blocking)"]
-        direction LR
-        N1["Slow Browser E2E (Playwright) + Production Shadow Replay"]
-    end
-
-    T1 -->|"Approved or [REFACTOR] Auto-Merged"| T2 -->|"Green on Main"| T3
-```
+<p align="center">
+  <img src="./docs/assets/en/02-ci-speed-tiers.svg" alt="Why PR CI Drops From 30 Minutes to ~10 Seconds across 3 CI Speed Tiers" width="100%" />
+</p>
 
 <details>
 <summary><strong>🎓 Theory & References: Fast Deterministic Feedback Loops & Why Line Coverage Fails Post-AI</strong></summary>
@@ -235,21 +200,9 @@ Crux stops it with **5 PR title prefixes**. Each prefix unlocks ONLY certain fol
 | **`[REFACTOR]`** | Cleaning up or speeding up internal code without changing behavior | Internal app code only | **`laws/`, `platform/`, `policies.*`, `contract.*`, `tests/**`, `harness.*`** | **0-Min Auto-Merge** *(when `crux diff` proves 0 change)* |
 | **`[WIDGET]`** | Building or updating a zero-network UI widget | `surface/widgets/`, `surface/web/` | Backend, laws, permissions | **Visual Snapshot + Allowlist Check** |
 
-```mermaid
-flowchart LR
-    PR["Pull Request Opened"] --> LOCK["Check PR Prefix & File Locks (crux pr-check)"]
-
-    LOCK -->|"[LAW] (Rules & Privacy Schemas)"| H1["Mandatory Human Review"]
-    LOCK -->|"[PLATFORM] (Secrets & Permissions)"| H2["Mandatory Human + Security Review"]
-    LOCK -->|"[IMPL] (Features & Bugfixes)"| C1["12 Guardrails + 200 Bad-Day Sims + Visual Board"]
-    LOCK -->|"[REFACTOR] (Tests & Harness LOCKED)"| C2["12 Guardrails + Stress Test + Compare vs main"]
-    LOCK -->|"[WIDGET] (UI Widgets)"| C3["Zero-Network Allowlist + Text Fallback Check"]
-
-    C1 -->|"100% Pass + 4/4 Attacks Blocked"| R1["2-Min Check on crux-board.html"]
-    C2 -->|"0 Differences vs main (crux diff)"| R2["AUTO-MERGED (0 min Human Review)"]
-    C2 -->|"Any Behavior Changed"| BLK["BLOCKED: Fix Bug or Change Prefix to [IMPL]"]
-    C3 -->|"Allowlist & Text Mode OK"| R3["Visual Snapshot Check"]
-```
+<p align="center">
+  <img src="./docs/assets/en/03-pr-locks.svg" alt="The 5 PR Categories That Stop AI Agents From Cheating" width="100%" />
+</p>
 
 <details>
 <summary><strong>🎓 Theory & References: Anti-Reward-Hacking & Separation of Powers in Agentic Coding</strong></summary>
@@ -277,37 +230,9 @@ Don't let the name *"micro-container"* scare you. There are **no decorators, no 
 
 Because every piece is registered in that **one** `src/app.*` file, the exact same file powers **4 things with zero duplicate setup**:
 
-```mermaid
-flowchart LR
-    subgraph DOOR["Your App's Single Front Door: src/app.* (~50 lines)"]
-        APP["createCruxApp (clouds, permissions, workflows, laws, widgets)"]
-    end
-
-    subgraph PIPE["4 Unskippable Steps on Every app.dispatch(...) Call"]
-        direction LR
-        S1["1. Permission Check (Block by Default)"]
-        S2["2. Pure Workflow Function (sync)"]
-        S3["3. External Calls (Real API or Fast Fake)"]
-        S4["4. Auto-Mask Emails & Secrets in Logs"]
-        DENY["Stop Immediately + Redacted Audit Log"]
-        S1 -->|"Denied"| DENY
-        S1 -->|"Allowed"| S2 --> S3 --> S4
-    end
-
-    subgraph OUT["4 Things Generated From That One File"]
-        direction TB
-        O1["Live Production App (Real APIs + Safe Logs)"]
-        O2["0.2s Stress Test & 7 Fake Hackers (crux verify)"]
-        O3["Did Refactor Break Anything? Diff vs main (crux diff)"]
-        O4["Visual Review Dashboard HTML (crux board)"]
-    end
-
-    APP -->|"Routes cannot bypass"| S1
-    S4 --> O1
-    APP -->|"Same code, fake clouds"| O2
-    APP -->|"Compare main vs PR"| O3
-    APP -->|"Export HTML board"| O4
-```
+<p align="center">
+  <img src="./docs/assets/en/04-micro-container.svg" alt="What createCruxApp Actually Does: 4 unskippable steps and 4 automated outputs" width="100%" />
+</p>
 
 ### Real Code: `examples/ts/src/app.ts` (All Wiring Fits on One Screen)
 
@@ -374,21 +299,9 @@ Suppose an AI agent cleans up 600 lines of code in a `[REFACTOR]` PR. How do you
 
 Crux checks out `origin/main` in a clean temp folder and runs the **exact same 160 actions** against both versions — **not against your real production database**, but against the **tiny in-memory fake world** created by `initState()` (a ~20-line object in RAM holding the 2 test seats, fake Stripe charges, pending retries, and analytics events). After every step, Crux hashes that entire in-memory object (~0.05 ms) and compares `main` vs. your PR:
 
-```mermaid
-flowchart LR
-    MAIN["Commit A: origin/main (extracted cleanly via git archive)"]
-    PR["Commit B: Your PR Branch (600-line AI cleanup)"]
-    RUN1["Run 160 actions on tiny in-memory fake world -> hash full RAM snapshot"]
-    RUN2["Run exact same 160 actions on tiny in-memory fake world -> hash full RAM snapshot"]
-    DIFF{"Compare Every Step's Before/After Snapshot Hash"}
-    OK["0 Differences Found -> AUTO-MERGE [REFACTOR] (0 min review)"]
-    BAD["1+ Difference Found -> BLOCK PR & Print Exact Broken Step"]
-
-    MAIN --> RUN1 --> DIFF
-    PR --> RUN2 --> DIFF
-    DIFF -->|"Identical"| OK
-    DIFF -->|"Changed"| BAD
-```
+<p align="center">
+  <img src="./docs/assets/en/05-cross-commit-diff.svg" alt="Cross-Commit Behavioral Diff: comparing origin/main vs PR branch on the tiny in-memory fake world" width="100%" />
+</p>
 
 <details>
 <summary><strong>🎓 Theory & References: Cross-Commit Behavioral Diff (∅), Observational Equivalence & Canonical State Fingerprints</strong></summary>
@@ -423,40 +336,9 @@ When Stripe times out after 10 seconds, **you don't know if the customer's card 
 
 ### E. How the 4 Pillars Lock Together
 
-```mermaid
-flowchart TB
-    subgraph HUMAN["What Humans Review (~15% Crux)"]
-        direction LR
-        H1["laws/ (Plain-English Rules)"]
-        H2["domain/policies.* (Permissions)"]
-        H3["clouds/*/contract.* (Privacy Tags)"]
-        H4["platform/ & app.* (Secrets & Front Door)"]
-    end
-
-    subgraph LOOP["The 4 Interlocking Pillars"]
-        direction TB
-        P1["1. 6-Folder Layout & Tiny Front Door (src/app.*)"]
-        P2["2. Block-by-Default Permissions & Auto PII/Secret Masking"]
-        P3["3. Plain-English Rules, 0.2s Chaos Stress Test & PR Locks"]
-        P4["4. Visual Review Board (crux board) & Safe UI Widgets"]
-        P1 -->|"Keeps core pure so it runs in memory"| P2
-        P2 -->|"Checks permissions & scrubs logs on every call"| P3
-        P3 -->|"Proves code in ms & auto-merges safe refactors"| P4
-        P4 -->|"Shows visual map, Permission Diff & edge cases"| P1
-    end
-
-    subgraph AUTO["Proved Automatically (~85% Code)"]
-        direction LR
-        A1["syncs/"]
-        A2["domain/"]
-        A3["clouds/*/adapter & fake"]
-        A4["surface/"]
-    end
-
-    HUMAN -->|"Defines truth in rare [LAW] / [PLATFORM] PRs"| P1
-    AUTO -->|"Proved in CI without line-by-line review"| P3
-    P4 -->|"Edge cases become permanent rules"| HUMAN
-```
+<p align="center">
+  <img src="./docs/assets/en/06-four-pillars.svg" alt="The 4 Interlocking Pillars of @vaubaan/crux: ~15% human-reviewed, ~85% machine-proved" width="100%" />
+</p>
 
 ---
 
@@ -499,33 +381,9 @@ All three languages include the **exact same** tiny box-office app (an event wit
 * **4 Actions**: `ticket.reserve`, `ticket.refund` (AI agents need an explicit human `approvalToken`), `webhook.payment` (**only** real Stripe webhooks — even admins can't fake it), and `gdpr.anonymize` (all AI agents blocked).
 * **4 Plain-English Rules**: *Never oversell seats*, *Paid or released after retry*, *No cross-company or rogue-AI actions*, *Never leak emails or secrets*.
 
-```mermaid
-sequenceDiagram
-    participant Caller as User / Stripe Webhook / Rogue AI Agent
-    participant App as src/app.* (4-Step Front Door)
-    participant Pay as Payments Cloud
-    participant Rec as Background Reconciler
-
-    Note over Caller,Rec: 1. Stripe Times Out During ticket.reserve(t1)
-    Caller->>App: dispatch(Owner, "ticket.reserve", t1)
-    App->>App: Permission OK -> reserve seat t1 (pending)
-    App->>Pay: createCharge (idempotencyKey = "charge:t1")
-    Pay-->>App: TIMEOUT! (Card was charged, but our app timed out)
-    App-->>Caller: Saved as pending (buyerEmail auto-masked in logs)
-    Rec->>Pay: Retry with same idempotencyKey = "charge:t1"
-    Pay-->>Rec: Already paid -> marked settled (zero double charge!)
-
-    Note over Caller,Rec: 2. Stripe Sends the Same Webhook Twice
-    Caller->>App: dispatch(VerifiedStripeWebhook, "webhook.payment", wh_1)
-    App->>App: Permission OK -> ticket t1 confirmed
-    Caller->>App: Duplicate webhook wh_1 arrives again
-    App-->>Caller: Ignored cleanly (already processed)
-
-    Note over Caller,Rec: 3. Rogue AI Agent Tries ticket.refund(t1) Without Human Approval
-    Caller->>App: dispatch(AI Agent [no approvalToken], "ticket.refund", t1)
-    App->>App: Step 1 Permission Gate -> DENIED (approval token required)
-    App-->>Caller: Blocked! (Workflow & Stripe NEVER called, audit log redacted)
-```
+<p align="center">
+  <img src="./docs/assets/en/07-ticket-box-chaos.svg" alt="How ticket-box survives Stripe timeouts, duplicate webhooks, and rogue AI refund attempts" width="100%" />
+</p>
 
 ### Exact 3-Language Parity (`ticket-box`)
 
@@ -545,7 +403,7 @@ sequenceDiagram
 
 ```bash
 npm install
-npm test          # Builds TS + Rust and runs all 50 TS, Python, and Rust tests
+npm test          # Builds TS + Rust and runs all 54 TS, Python, and Rust tests
 
 # 1. Run all 12 guardrails across TS, Python, and Rust
 npm run lint:arch
@@ -590,6 +448,7 @@ import {
   createCruxApp, defineCloud, definePolicy, defineLaw,
   defineSync, defineWidget, defineSimulation, redactWithSchema,
 } from '@vaubaan/crux/runtime';
+import { runCruxCi } from '@vaubaan/crux/ci';
 import { generateCruxBoardHtml, runCruxBoard, computePolicyMatrixDiff } from '@vaubaan/crux/board';
 import { canonicalFingerprint, runDstVerification, computeBehavioralDiff, elicitAmbiguousScenarios } from '@vaubaan/crux/dst';
 import { runGitBehavioralDiff } from '@vaubaan/crux/git-diff';
@@ -618,6 +477,8 @@ Scoping `crux lint --src-dir src/crux --exclude legacy/` operationalizes Martin 
 
 ### Further Reading
 
+* **[`README.fr.md`](./README.fr.md)** — **Version française complète** de ce guide avec schémas vectoriels en français.
+* **[`docs/diagrams.html`](./docs/diagrams.html)** — **Interactive SVG Gallery** (self-contained HTML with live EN / FR toggle and diagram filters).
 * **[`docs/CONCEPTS.md`](./docs/CONCEPTS.md)** — **Two-level concepts guide**: plain-English explanation + collapsible `🎓 Theory & References` for every idea in Crux.
 * **[`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md)** — Technical deep dive with visual import DAG and internal `createCruxApp` pipeline diagrams.
 * **[`skills/migrate-to-crux/SKILL.md`](./skills/migrate-to-crux/SKILL.md)** — Step-by-step playbook for AI agents migrating an existing repo and speeding up CI.
