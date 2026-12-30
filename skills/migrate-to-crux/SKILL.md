@@ -165,10 +165,10 @@ Migrating to Crux should **make CI dramatically faster, calmer, and less bureauc
 
 ### Ready-to-Use GitHub Actions Workflow (`.github/workflows/crux-gates.yml`)
 
-Adapt the `SRC_DIR`, `APP_ENTRY`, and `BUILD_CMD` variables to your repository (start with `SRC_DIR: src/crux` during Strangler Fig migration, then switch to `SRC_DIR: src` once 100% migrated):
+Use the built-in **`npx crux ci`** runner instead of writing manual bash/sed steps — start with `--src-dir src/crux --exclude legacy/` during incremental migration, then switch to `--src-dir src` once legacy code is retired:
 
 ```yaml
-name: Crux Verification Gates & Auto-Merge
+name: Crux Fast PR Gates
 
 on:
   pull_request:
@@ -180,85 +180,26 @@ permissions:
   contents: write
   pull-requests: write
 
-env:
-  SRC_DIR: src/crux                 # Expand to "src" once legacy is retired
-  APP_ENTRY: dist/src/crux/app.js   # Compiled CruxApp composition root
-  BUILD_CMD: npm run build
-
 jobs:
-  crux-gates:
-    name: Crux Gates (ARCH-000..011 · PR Contract · Chaos DST · Board)
+  crux:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
+        with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - run: npm ci && ${{ env.BUILD_CMD }}
-
-      # Gate 1a: Fail-closed AST purity, secrets, PII, readability & thin-root gate
-      - name: Gate 1a — Crux Arch Linter (ARCH-000..011)
-        run: npx crux lint . --src-dir "${{ env.SRC_DIR }}" --exclude legacy/
-
-      # Gate 1b: Anti-Reward-Hacking PR Contract Gate
-      - name: Gate 1b — Anti-Reward-Hacking PR Contract
-        if: github.event_name == 'pull_request'
-        id: pr_contract
+        with: { node-version: 22, cache: npm }
+      - run: npm ci && npm run build
+      - run: npx crux ci --src-dir src/crux --exclude legacy/ --app dist/src/crux/app.js --auto-merge-refactor
         env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-        run: |
-          PR_TYPE=$(echo "$PR_TITLE" | sed -n 's/^\[\([A-Z]*\)\].*/\1/p')
-          if [ -z "$PR_TYPE" ]; then
-            echo "PR title must start with [LAW], [PLATFORM], [IMPL], [REFACTOR], or [WIDGET]"
-            exit 1
-          fi
-          echo "pr_type=$PR_TYPE" >> "$GITHUB_OUTPUT"
-          FILES=$(git diff --name-only origin/main...HEAD | paste -sd, -)
-          npx crux pr-check --type "$PR_TYPE" --src-dir "${{ env.SRC_DIR }}" --files "$FILES"
-
-      # Gate 2: Fast In-Memory Chaos DST + 4/4 AdversarialPack Audit
-      - name: Gate 2 — Chaos DST & Adversarial Coverage (200 seeds)
-        run: npx crux verify . --app "${{ env.APP_ENTRY }}" --seeds 200
-
-      # Gate 3a: Cross-Commit Behavioral Diff (blocks [REFACTOR] if any drift occurs)
-      - name: Gate 3a — Cross-Commit Git Behavioral Diff
-        if: github.event_name == 'pull_request' && steps.pr_contract.outputs.pr_type == 'REFACTOR'
-        run: |
-          npx crux diff . \
-            --git-base origin/main \
-            --app "${{ env.APP_ENTRY }}" \
-            --build-cmd "${{ env.BUILD_CMD }}" \
-            --require-empty
-
-      # Gate 4: Turnkey Crux Review Board with Live Security Matrix PR Diff
-      - name: Gate 4 — Generate Crux Review Board HTML
-        if: github.event_name == 'pull_request'
-        run: |
-          npx crux board . \
-            --app "${{ env.APP_ENTRY }}" \
-            --git-base origin/main \
-            --build-cmd "${{ env.BUILD_CMD }}" \
-            --out crux-board.html
-
-      - name: Upload Crux Review Board Artifact
-        if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v4
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('crux-board.html') != ''
         with:
           name: crux-review-board
           path: crux-board.html
-
-      # Free Human Review: Auto-merge proven zero-drift [REFACTOR] PRs
-      - name: Auto-Merge Zero-Drift [REFACTOR] PR
-        if: github.event_name == 'pull_request' && steps.pr_contract.outputs.pr_type == 'REFACTOR'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh pr merge --auto --squash "${{ github.event.pull_request.number }}"
 ```
+
+`npx crux ci` automatically runs `ARCH-000..011`, reads PR title & diff files from `$GITHUB_EVENT_PATH` for `crux pr-check`, runs 200-seed Chaos DST + `4/4` adversarial audit, runs cross-commit `Behavioral Diff == ∅` on `[REFACTOR]` PRs, generates `crux-board.html`, appends a Markdown summary to `$GITHUB_STEP_SUMMARY`, and triggers `gh pr merge --auto --squash` when `--auto-merge-refactor` is passed.
 
 > **Note on Branch Protection**: To make `[REFACTOR]` auto-merge work smoothly while keeping `[LAW]` and `[PLATFORM]` strictly human-reviewed, use `CODEOWNERS` on `src/crux/laws/**`, `src/crux/platform/**`, `src/crux/domain/policies.*`, and `src/crux/clouds/*/contract.*` rather than requiring manual approvals on every single file in the repository.
 

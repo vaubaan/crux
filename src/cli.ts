@@ -6,6 +6,7 @@
 import { parseArgs, printHelp } from './cli/args.js';
 import {
   runBoardCommand,
+  runCiCommand,
   runDiffCommand,
   runElicitCommand,
   runInitCommand,
@@ -26,6 +27,9 @@ async function main(): Promise<void> {
 
   let exitCode: number;
   switch (command) {
+    case 'ci':
+      exitCode = await runCiCommand(parsed);
+      break;
     case 'init':
       exitCode = runInitCommand(parsed);
       break;

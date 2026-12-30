@@ -69,6 +69,10 @@
       "types": "./dist/src/tools/board-generator.d.ts",
       "import": "./dist/src/tools/board-generator.js"
     },
+    "./ci": {
+      "types": "./dist/src/tools/ci-runner.d.ts",
+      "import": "./dist/src/tools/ci-runner.js"
+    },
     "./dst": {
       "types": "./dist/src/tools/dst-engine.d.ts",
       "import": "./dist/src/tools/dst-engine.js"

@@ -102,12 +102,14 @@ Traditional testing pyramids invert under AI coding: generating unit-test mocks 
 
 </details>
 
-### Copy-Paste GitHub Actions Setup (3 Steps, 5 Minutes)
+### Copy-Paste GitHub Actions Setup (3 Steps, 2 Minutes)
 
-#### Step 1 — Add `.github/workflows/crux.yml`
+Instead of maintaining 80 lines of brittle `sed` / `bash` YAML, **`npx crux ci`** runs all 5 fast gates in one command — and works identically on your laptop before you push!
+
+#### Step 1 — Add `.github/workflows/crux.yml` (24 lines, zero bash)
 
 ```yaml
-name: Crux Fast PR Gates & Auto-Merge
+name: Crux Fast PR Gates
 
 on:
   pull_request:
@@ -119,85 +121,33 @@ permissions:
   contents: write
   pull-requests: write
 
-env:
-  SRC_DIR: src               # Use "src/crux" if migrating an existing app one feature at a time
-  APP_ENTRY: dist/src/app.js # Your compiled src/app.ts
-  BUILD_CMD: npm run build
-
 jobs:
-  crux-fast-gates:
-    name: Fast PR Checks (Guardrails · PR Locks · Stress Test · Visual Board)
+  crux:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0     # Needed so crux diff can compare your PR against origin/main
-
+        with: { fetch-depth: 0 } # Allows comparing PR against origin/main
       - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - run: npm ci && ${{ env.BUILD_CMD }}
-
-      # 1. Run the 12 automated safety & clean-structure guardrails
-      - name: Safety Guardrails
-        run: npx crux lint . --src-dir "${{ env.SRC_DIR }}"
-
-      # 2. Check the PR prefix ([LAW], [PLATFORM], [IMPL], [REFACTOR], [WIDGET]) and file locks
-      - name: PR Category Locks (Stop AI Cheating)
-        if: github.event_name == 'pull_request'
-        id: pr
+        with: { node-version: 22, cache: npm }
+      - run: npm ci && npm run build
+      - run: npx crux ci --app dist/src/app.js --auto-merge-refactor
         env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-        run: |
-          PR_TYPE=$(echo "$PR_TITLE" | sed -n 's/^\[\([A-Z]*\)\].*/\1/p')
-          if [ -z "$PR_TYPE" ]; then
-            echo "PR title must start with [LAW], [PLATFORM], [IMPL], [REFACTOR], or [WIDGET]"
-            exit 1
-          fi
-          echo "type=$PR_TYPE" >> "$GITHUB_OUTPUT"
-          FILES=$(git diff --name-only origin/main...HEAD | paste -sd, -)
-          npx crux pr-check --type "$PR_TYPE" --src-dir "${{ env.SRC_DIR }}" --files "$FILES"
-
-      # 3. Run 200 randomized "bad-day" simulations + 4/4 fake-hacker check (~0.2s in memory)
-      - name: Fast In-Memory Stress Test (Chaos DST)
-        run: npx crux verify . --app "${{ env.APP_ENTRY }}" --seeds 200
-
-      # 4. If this is a [REFACTOR] PR, prove it produces 0 behavioral differences vs origin/main
-      - name: Prove Zero Behavior Change vs main
-        if: github.event_name == 'pull_request' && steps.pr.outputs.type == 'REFACTOR'
-        run: |
-          npx crux diff . \
-            --git-base origin/main \
-            --app "${{ env.APP_ENTRY }}" \
-            --build-cmd "${{ env.BUILD_CMD }}" \
-            --require-empty
-
-      # 5. Build the interactive HTML review board (system map + live permission diff)
-      - name: Generate Visual Review Board
-        if: github.event_name == 'pull_request'
-        run: |
-          npx crux board . \
-            --app "${{ env.APP_ENTRY }}" \
-            --git-base origin/main \
-            --build-cmd "${{ env.BUILD_CMD }}" \
-            --out crux-board.html
-
-      - name: Upload crux-board.html Artifact
-        if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v4
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('crux-board.html') != ''
         with:
           name: crux-review-board
           path: crux-board.html
-
-      # 6. Auto-merge [REFACTOR] PRs that proved 0 behavior change
-      - name: Auto-Merge Safe [REFACTOR]
-        if: github.event_name == 'pull_request' && steps.pr.outputs.type == 'REFACTOR'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh pr merge --auto --squash "${{ github.event.pull_request.number }}"
 ```
+
+> **What that single `npx crux ci` command does automatically:**
+> 1. Runs all **12 safety guardrails** (`crux lint`, pass `--src-dir src/crux` during gradual migration).
+> 2. On PRs, reads the PR title & changed files automatically from GitHub Actions and enforces the **5 PR category locks** (`crux pr-check`).
+> 3. Runs the **200 bad-day in-memory stress test + 4/4 fake-hacker audit** (~0.2 s).
+> 4. On `[REFACTOR]` PRs, compares against `origin/main` (`crux diff --require-empty`) and **auto-merges** if `0` behavior changed.
+> 5. Generates **`crux-board.html`** (with live Permission Diff) and prints a Markdown summary directly into GitHub Actions!
+>
+> **Run it locally before pushing:** `npx crux ci --app dist/src/app.js` (or test a PR title locally with `--pr-title "[REFACTOR] Cleanup"`).
 
 #### Step 2 — Add `.github/CODEOWNERS` ONLY on the ~15% Human Files
 

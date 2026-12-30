@@ -39,7 +39,10 @@ export async function runCruxBoard(opts: RunCruxBoardOptions): Promise<CruxBoard
   const outPath = path.resolve(opts.outPath ?? path.join(projectDir, 'crux-board.html'));
   const seeds = opts.seeds ?? 100;
 
-  const lintReport = runPolyglotArchLint(projectDir, 'auto');
+  const lintReport = runPolyglotArchLint(projectDir, opts.lang ?? 'auto', {
+    srcDir: opts.srcDir,
+    exclude: opts.exclude,
+  });
   const lintSummary: BoardLintSummary = {
     passed: lintReport.passed,
     filesChecked: lintReport.filesChecked,

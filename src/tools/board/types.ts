@@ -45,6 +45,9 @@ export interface RunCruxBoardOptions {
   readonly seeds?: number;
   readonly depth?: number;
   readonly maxStates?: number;
+  readonly srcDir?: string;
+  readonly exclude?: readonly string[];
+  readonly lang?: 'auto' | 'ts' | 'python' | 'rust';
 }
 
 export interface CruxBoardResult {

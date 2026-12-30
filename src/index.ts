@@ -7,4 +7,5 @@ export * from './tools/dst-engine.js';
 export * from './tools/git-diff-runner.js';
 export * from './tools/adversarial.js';
 export * from './tools/board-generator.js';
+export * from './tools/ci-runner.js';
 export * from './tools/bootstrap.js';

@@ -19,6 +19,7 @@ import {
   runGitBehavioralDiff,
 } from '../tools/git-diff-runner.js';
 import { runCruxBoard } from '../tools/board-generator.js';
+import { runCruxCi } from '../tools/ci-runner.js';
 import { bootstrapProject } from '../tools/bootstrap.js';
 import { createTicketBoxSystem } from '../../examples/ts/src/harness.js';
 import type { TicketVariant } from '../../examples/ts/src/syncs/ticket_syncs.js';
@@ -514,4 +515,57 @@ export function runMetricsCommand(): number {
       `Py=${pyLint.filesChecked}, Rs=${rsLint.filesChecked})`,
   );
   return totalViolations === 0 && tsDst.passed ? 0 : 1;
+}
+
+export async function runCiCommand(parsed: ParsedCliArgs): Promise<number> {
+  const projectDir = parsed.positional[1] ? path.resolve(parsed.positional[1]) : process.cwd();
+  const strFlag = (key: string): string | undefined =>
+    typeof parsed.flags[key] === 'string' ? (parsed.flags[key] as string) : undefined;
+  const langFlag = (strFlag('lang') ?? 'auto') as SupportedLang | 'auto';
+  const prTypeRaw = strFlag('pr-type')?.toUpperCase() as PrType | undefined;
+  const filesRaw = strFlag('files');
+  const prNumberRaw = strFlag('pr-number');
+  const seedsRaw = strFlag('seeds');
+
+  const report = await runCruxCi({
+    projectDir,
+    srcDir: strFlag('src-dir'),
+    exclude: parsed.multiFlags.exclude,
+    lang: langFlag,
+    allowCliMain: Boolean(parsed.flags['allow-cli-main']),
+    appPath: strFlag('app'),
+    harnessPath: strFlag('harness'),
+    buildCmd: strFlag('build-cmd'),
+    gitBase: strFlag('git-base') ?? strFlag('base'),
+    prTitle: strFlag('pr-title'),
+    prType: prTypeRaw,
+    prNumber: prNumberRaw ? Number(prNumberRaw) : undefined,
+    changedFiles: filesRaw
+      ? filesRaw.split(',').map((s) => s.trim()).filter(Boolean)
+      : undefined,
+    seeds: seedsRaw ? Number(seedsRaw) : 200,
+    boardOut: strFlag('board-out') ?? strFlag('out'),
+    skipBoard: Boolean(parsed.flags['no-board']),
+    requireEmptyDiff: Boolean(parsed.flags['require-empty']),
+    autoMergeRefactor: Boolean(parsed.flags['auto-merge-refactor']),
+  });
+
+  if (parsed.flags.json) {
+    console.log(JSON.stringify(report, null, 2));
+    return report.passed ? 0 : 1;
+  }
+
+  console.log(`[Crux CI] Root=${report.projectDir}`);
+  for (const step of report.steps) {
+    const tag = step.status === 'pass' ? 'PASS' : step.status === 'fail' ? 'FAIL' : 'SKIP';
+    console.log(`  [${tag}] ${step.name} (${step.durationMs}ms) — ${step.detail}`);
+  }
+  if (!report.passed) {
+    for (const err of report.errors) {
+      console.error(`  ERROR: ${err}`);
+    }
+    return 1;
+  }
+  console.log('  ALL CRUX CI GATES PASSED.');
+  return 0;
 }

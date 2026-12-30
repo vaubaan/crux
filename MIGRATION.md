@@ -152,7 +152,7 @@ Adopter `crux` doit **alléger et accélérer la CI** — jamais empiler des por
 | Validation humaine obligatoire sur tout refactor interne | **LIBÉRER (AUTO-MERGE)** | Auto-merge automatique si `crux pr-check --type REFACTOR` **et** `crux diff --git-base origin/main --require-empty` prouvent `Behavioral Diff == ∅` (utiliser `CODEOWNERS` uniquement sur `laws/`, `platform/`, `policies.*`, `contract.*`) |
 | Relecture de diffs Git de 1 000 lignes sur `[IMPL]` / `[LAW]` | **REMPLACER** | Publier **`crux-board.html`** (topologie SVG + Security Matrix PR Diff + lois `ARCH-009`) en artefact de PR |
 
-> Le workflow GitHub Actions complet prêt à copier-coller (incluant `crux pr-check`, `crux verify`, `crux diff --git-base origin/main --require-empty`, l'upload de `crux-board.html` et `gh pr merge --auto --squash` sur `[REFACTOR]`) ainsi que les règles de coexistence `@vaubaan/harness` figurent dans **[`skills/migrate-to-crux/SKILL.md`](./skills/migrate-to-crux/SKILL.md)**.
+> Le workflow GitHub Actions de **24 lignes sans aucun script bash** (un seul appel `npx crux ci --src-dir src/crux --exclude legacy/ --app dist/src/crux/app.js --auto-merge-refactor` qui enchaîne garde-fous, contrat PR, Chaos DST, diff inter-commits, `crux-board.html`, résumé GitHub Actions et auto-merge `[REFACTOR]`) ainsi que les règles de coexistence `@vaubaan/harness` figurent dans **[`skills/migrate-to-crux/SKILL.md`](./skills/migrate-to-crux/SKILL.md)**.
 
 ---
 
