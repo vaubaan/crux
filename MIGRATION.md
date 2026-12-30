@@ -84,7 +84,7 @@ Objectif : prouver la valeur en attrapant **des bugs déjà présents en product
 3. **Brancher le Reconciler en lecture seule (*Shadow Audit*)** contre la vraie production :
    * Le job lit les abonnements Stripe réels et les droits Supabase réels, évalue `access_matches_stripe`, et **logge uniquement les écarts** via `platform/telemetry.ts` sans rien muter.
    * *Résultat habituel* : dès le jour 2, on découvre 5 à 30 comptes déjà désynchronisés en prod par d'anciens webhooks perdus ou arrivés dans le désordre !
-4. Assembler le **Composition Root plat `src/crux/app.ts`** via `createCruxApp(...)` (`crux/runtime`) en incluant obligatoirement le **Minimum Adversarial Action Set** ci-dessous (zéro fichier harness séparé requis !) :
+4. Assembler le **Composition Root plat `src/crux/app.ts`** via `createCruxApp(...)` (`crux/runtime`) en incluant obligatoirement le **Minimum Adversarial Action Set** ci-dessous :
 
    #### Checklist Obligatoire — Minimum Adversarial Action Set (Palier 1)
    Tout Composition Root / harness DST soumis à `crux verify` doit générer au minimum ces 5 classes d'actions hostiles / de panne :
@@ -152,7 +152,7 @@ Adopter `crux` doit **alléger et accélérer la CI** — jamais empiler des por
 | Validation humaine obligatoire sur tout refactor interne | **LIBÉRER (AUTO-MERGE)** | Auto-merge automatique si `crux pr-check --type REFACTOR` **et** `crux diff --git-base origin/main --require-empty` prouvent `Behavioral Diff == ∅` (utiliser `CODEOWNERS` uniquement sur `laws/`, `platform/`, `policies.*`, `contract.*`) |
 | Relecture de diffs Git de 1 000 lignes sur `[IMPL]` / `[LAW]` | **REMPLACER** | Publier **`crux-board.html`** (topologie SVG + Security Matrix PR Diff + lois `ARCH-009`) en artefact de PR |
 
-> Le workflow GitHub Actions de **24 lignes sans aucun script bash** (un seul appel `npx crux ci --src-dir src/crux --exclude legacy/ --app dist/src/crux/app.js --auto-merge-refactor` qui enchaîne garde-fous, contrat PR, Chaos DST, diff inter-commits, `crux-board.html`, résumé GitHub Actions et auto-merge `[REFACTOR]`) ainsi que les règles de coexistence `@vaubaan/harness` figurent dans **[`skills/migrate-to-crux/SKILL.md`](./skills/migrate-to-crux/SKILL.md)**.
+> Le workflow GitHub Actions prêt à l'emploi (`npx crux ci --src-dir src/crux --exclude legacy/ --app dist/src/crux/app.js --auto-merge-refactor`) ainsi que les règles de coexistence `@vaubaan/harness` figurent dans **[`skills/migrate-to-crux/SKILL.md`](./skills/migrate-to-crux/SKILL.md)**.
 
 ---
 

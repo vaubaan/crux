@@ -1,8 +1,8 @@
-# Core Concepts — Two-Level Guide (Plain English + Theory & References)
+# Core Concepts — Two-Level Guide
 
 > **How to read this guide:**
-> - **Level 1 (always visible)** is written for any developer with 2 years of experience who has never opened an architecture textbook.
-> - **Level 2 (click to expand `🎓 Theory & References`)** gives the formal computer-science or architecture concept, trade-offs, and primary references (papers, books, and engineering talks).
+> - **Level 1** explains each mechanism in plain terms.
+> - **Level 2 (`🎓 Theory & References`)** expands the formal background, trade-offs, and primary references.
 
 ---
 
@@ -57,7 +57,7 @@ In distributed systems engineering, this technique is **Deterministic Simulation
 ### The simple version
 Suppose an AI agent cleans up 600 lines of messy code in a `[REFACTOR]` PR. How can you trust it didn't subtly change behavior without reading all 600 lines?
 
-Crux checks out `origin/main` in a clean temp folder and runs the **exact same 160 test actions** on both `main` and your PR branch — **never touching your real production database**. Instead, it runs on the **tiny in-memory fake world** created by `initState()` (just a ~20-line object in RAM):
+Crux checks out `origin/main` in a clean temp folder and runs the **exact same 160 test actions** on both `main` and your PR branch against the **in-memory simulated state** created by `initState()`:
 
 ```json
 {
@@ -172,7 +172,7 @@ The 6-folder layout is a strict, mechanically enforced **Normal Form** of **Hexa
 ## 5. The 12 Automated Safety Guardrails
 
 ### The simple version
-Instead of dumb text searches that get fooled by comments, `crux lint` reads your real TypeScript, Python, or Rust code structure (the same way a compiler does) and checks **12 simple rules** in milliseconds.
+`crux lint` parses your TypeScript, Python, or Rust syntax trees and checks **12 rules** in milliseconds.
 
 When CI prints a code like `ARCH-009`, it is just a short log tag pointing to one of these 4 plain-English groups:
 

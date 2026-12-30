@@ -2,8 +2,8 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Languages: TS · Python · Rust](https://img.shields.io/badge/Languages-TS%20%C2%B7%20Python%20%C2%B7%20Rust-0f766e.svg)](#exact-polyglot-parity-v300)
-[![Zero Magic](https://img.shields.io/badge/Runtime%20Magic-Zero-1e293b.svg)](#4-what-createcruxapp-actually-does-your-apps-single-front-door)
-[![12 Guardrails](https://img.shields.io/badge/Guardrails-12%20Automated%20Checks-7c3aed.svg)](#6-the-12-automated-guardrails-plain-english--ci-codes)
+[![Micro-Kernel](https://img.shields.io/badge/Micro--Kernel-Flat%20DI-1e293b.svg)](#4-what-createcruxapp-actually-does-your-apps-single-front-door)
+[![12 Guardrails](https://img.shields.io/badge/Guardrails-12%20Automated%20Checks-7c3aed.svg)](#6-the-12-automated-guardrails)
 
 <p align="center">
   <strong>🇬🇧 English</strong> &nbsp;·&nbsp; <a href="./README.fr.md">🇫🇷 Français</a> &nbsp;·&nbsp; <a href="./docs/diagrams.html">Interactive SVG Gallery (EN / FR)</a>
@@ -19,7 +19,7 @@ If you code with AI agents (Cursor, Claude Code, Codex, Antigravity), you alread
 - **Humans only review ~15% of the code** — short plain-English rules, permissions, privacy tags, and one ~50-line wiring file.
 - **Machines prove the other ~85% in ~0.2 seconds** — by simulating 200 "bad days on the internet" in memory (timeouts, duplicate webhooks, rogue AI agents) and automatically proving when a refactor changed **zero** behavior.
 
-> **Two-level documentation:** Every section below is written in **plain English for any developer with 2 years of experience** (no architecture textbook required). Want the formal theory and academic/industry references? Open any **`🎓 Theory & References`** dropdown — or read the full guide in **[`docs/CONCEPTS.md`](./docs/CONCEPTS.md)**.
+> **Two-level documentation:** Every section starts with a practical explanation; expand any **`🎓 Theory & References`** block for formal background and references, or read [`docs/CONCEPTS.md`](./docs/CONCEPTS.md).
 
 ---
 
@@ -45,11 +45,11 @@ Why is normal CI so slow? Because when your business logic is mixed with `fetch(
 
 ### The 3 Moves That Cut PR CI From 30 Minutes to ~10 Seconds
 
-1. **Test 200 "Bad Days" in Memory in ~0.2 Seconds (No Docker, No Network, No Chrome)**:
+1. **Test 200 "Bad Days" in Memory in ~0.2 Seconds**:
    Crux keeps your core business logic 100% separate from real network calls and clocks. Because of that, Crux can run **200 randomized stress-test sessions (`2,700+` actions + duplicate webhooks + timeouts + fake attackers) inside one single Node/Python/Rust process in under 1 second**.
 2. **Delete Slow "CI Theater"**:
-   Stop maintaining hundreds of mocked unit tests that break every time you rename a helper, and stop enforcing arbitrary `% line coverage` numbers (AI hits 95% coverage easily without proving anything). Keep real checks: **100% of business rules survive chaos + all 4 attacker classes get blocked**.
-3. **Run CI in 3 Speed Tiers** (you still keep real DB/Stripe/browser tests — you just stop running the slow ones on every single commit!):
+   Stop maintaining hundreds of mocked unit tests that break every time you rename a helper, and stop enforcing arbitrary `% line coverage` numbers. Keep real checks: **100% of business rules survive chaos + all 4 attacker classes get blocked**.
+3. **Run CI in 3 Speed Tiers**:
 
 <p align="center">
   <img src="./docs/assets/en/02-ci-speed-tiers.svg" alt="Why PR CI Drops From 30 Minutes to ~10 Seconds across 3 CI Speed Tiers" width="100%" />
@@ -67,11 +67,11 @@ Traditional testing pyramids invert under AI coding: generating unit-test mocks 
 
 </details>
 
-### Copy-Paste GitHub Actions Setup (3 Steps, 2 Minutes)
+### GitHub Actions Setup
 
-Instead of maintaining 80 lines of brittle `sed` / `bash` YAML, **`npx crux ci`** runs all 5 fast gates in one command — and works identically on your laptop before you push!
+**`npx crux ci`** runs all 5 fast gates in one command, both in GitHub Actions and locally before pushing.
 
-#### Step 1 — Add `.github/workflows/crux.yml` (24 lines, zero bash)
+#### Step 1 — Add `.github/workflows/crux.yml`
 
 ```yaml
 name: Crux Fast PR Gates
@@ -105,18 +105,18 @@ jobs:
           path: crux-board.html
 ```
 
-> **What that single `npx crux ci` command does automatically:**
-> 1. Runs all **12 safety guardrails** (`crux lint`, pass `--src-dir src/crux` during gradual migration).
+> **What `npx crux ci` runs automatically:**
+> 1. All **12 safety guardrails** (`crux lint`, pass `--src-dir src/crux` during gradual migration).
 > 2. On PRs, reads the PR title & changed files automatically from GitHub Actions and enforces the **5 PR category locks** (`crux pr-check`).
-> 3. Runs the **200 bad-day in-memory stress test + 4/4 fake-hacker audit** (~0.2 s).
+> 3. The **200 bad-day in-memory stress test + 4/4 fake-hacker audit** (~0.2 s).
 > 4. On `[REFACTOR]` PRs, compares against `origin/main` (`crux diff --require-empty`) and **auto-merges** if `0` behavior changed.
-> 5. Generates **`crux-board.html`** (with live Permission Diff) and prints a Markdown summary directly into GitHub Actions!
+> 5. Generates **`crux-board.html`** with live Permission Diff and prints a Markdown summary into GitHub Actions.
 >
-> **Run it locally before pushing:** `npx crux ci --app dist/src/app.js` (or test a PR title locally with `--pr-title "[REFACTOR] Cleanup"`).
+> **Run locally:** `npx crux ci --app dist/src/app.js` (test a PR title locally with `--pr-title "[REFACTOR] Cleanup"`).
 
-#### Step 2 — Add `.github/CODEOWNERS` ONLY on the ~15% Human Files
+#### Step 2 — Add `.github/CODEOWNERS` on the ~15% Human Files
 
-In GitHub **Settings → General**, check **Allow auto-merge**, and set branch protection to require **CODEOWNERS approval** (not blanket approval on every file). Now humans are **always** pinged when business rules or permissions change, while proven safe `[REFACTOR]` PRs merge automatically:
+In GitHub **Settings → General**, enable **Allow auto-merge** and set branch protection to require **CODEOWNERS approval**. Humans are pinged whenever business rules or permissions change, while proven `[REFACTOR]` PRs merge automatically:
 
 ```text
 # .github/CODEOWNERS — Human review required ONLY on the ~15% Crux
@@ -219,9 +219,7 @@ In AI safety literature, modifying the objective or test oracle to make an agent
 
 ## 4. What `createCruxApp` Actually Does (Your App's Single Front Door)
 
-Don't let the name *"micro-container"* scare you. There are **no decorators, no hidden dependency injection magic, and no heavy framework**.
-
-`createCruxApp` (TS), `create_crux_app` (Python), and `CruxApp` (Rust) are just **one tiny ~50-line front door (`src/app.*`)** that acts like unskippable middleware for every command in your app:
+`createCruxApp` (TS), `create_crux_app` (Python), and `CruxApp` (Rust) provide a ~50-line front door (`src/app.*`) with no decorators or reflection. Every command passes through four steps:
 
 1. **Step 1 — Permission Gate**: Before your code even runs, check *who is calling* (user, AI agent with approval token, verified webhook, or background job). Denied? Stop immediately and return a redacted audit log.
 2. **Step 2 — Run Your Pure Workflow (`sync`)**: Compute the new state + the list of external API calls to make.
@@ -234,7 +232,7 @@ Because every piece is registered in that **one** `src/app.*` file, the exact sa
   <img src="./docs/assets/en/04-micro-container.svg" alt="What createCruxApp Actually Does: 4 unskippable steps and 4 automated outputs" width="100%" />
 </p>
 
-### Real Code: `examples/ts/src/app.ts` (All Wiring Fits on One Screen)
+### Example: `examples/ts/src/app.ts`
 
 ```ts
 export function createApp(opts: { variant?: TicketVariant } = {}) {
@@ -279,7 +277,7 @@ export function createApp(opts: { variant?: TicketVariant } = {}) {
 
 ---
 
-## 5. How the Big Ideas Work (Plain English + Theory Dropdowns)
+## 5. Core Concepts
 
 ### A. Fast "200 Bad Days" Stress Test
 Instead of writing 200 mocked unit tests, Crux runs your **real** code in memory against a fake internet driven by a single random number called a **seed** (`seed=1` to `seed=200`). Every bad day fires random actions, duplicate webhooks, timed-out Stripe calls, and hostile actors — and checks your plain-English laws after every step.
@@ -297,10 +295,10 @@ Pioneered by **FoundationDB** and **TigerBeetle**, **Deterministic Simulation Te
 ### B. Automatic "Did This Refactor Break Anything?" Check
 Suppose an AI agent cleans up 600 lines of code in a `[REFACTOR]` PR. How do you know it didn't subtly break an edge case?
 
-Crux checks out `origin/main` in a clean temp folder and runs the **exact same 160 actions** against both versions — **not against your real production database**, but against the **tiny in-memory fake world** created by `initState()` (a ~20-line object in RAM holding the 2 test seats, fake Stripe charges, pending retries, and analytics events). After every step, Crux hashes that entire in-memory object (~0.05 ms) and compares `main` vs. your PR:
+Crux checks out `origin/main` in a clean temp folder and runs the **exact same 160 actions** against both versions using the **in-memory simulated world** created by `initState()` (a small RAM object holding the test seats, simulated Stripe charges, pending retries, and analytics events). After every step, Crux hashes that entire in-memory object (~0.05 ms) and compares `main` vs. your PR:
 
 <p align="center">
-  <img src="./docs/assets/en/05-cross-commit-diff.svg" alt="Cross-Commit Behavioral Diff: comparing origin/main vs PR branch on the tiny in-memory fake world" width="100%" />
+  <img src="./docs/assets/en/05-cross-commit-diff.svg" alt="Cross-Commit Behavioral Diff: comparing origin/main vs PR branch on the in-memory simulated state" width="100%" />
 </p>
 
 <details>
@@ -342,9 +340,9 @@ When Stripe times out after 10 seconds, **you don't know if the customer's card 
 
 ---
 
-## 6. The 12 Automated Guardrails (Plain English + CI Codes)
+## 6. The 12 Automated Guardrails
 
-Instead of fragile text searches that break on comments, `crux lint` reads your real TypeScript, Python, or Rust code structure (just like a compiler does) and enforces **12 simple safety rules**. The short `ARCH-xxx` code is just a log ID printed if a check fails:
+`crux lint` parses TypeScript, Python, and Rust syntax trees to enforce **12 architectural and security rules**. Each `ARCH-xxx` code identifies the corresponding rule in CI logs:
 
 | Group | Plain-English Rule | CI Code | What It Blocks / Requires |
 |---|---|---|---|

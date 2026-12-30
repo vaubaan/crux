@@ -165,7 +165,7 @@ Migrating to Crux should **make CI dramatically faster, calmer, and less bureauc
 
 ### Ready-to-Use GitHub Actions Workflow (`.github/workflows/crux-gates.yml`)
 
-Use the built-in **`npx crux ci`** runner instead of writing manual bash/sed steps — start with `--src-dir src/crux --exclude legacy/` during incremental migration, then switch to `--src-dir src` once legacy code is retired:
+Use the built-in **`npx crux ci`** runner — start with `--src-dir src/crux --exclude legacy/` during incremental migration, then switch to `--src-dir src` once legacy code is retired:
 
 ```yaml
 name: Crux Fast PR Gates

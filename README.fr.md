@@ -2,7 +2,7 @@
 
 [![Licence : MIT](https://img.shields.io/badge/Licence-MIT-blue.svg)](./LICENSE)
 [![Langages : TS · Python · Rust](https://img.shields.io/badge/Langages-TS%20%C2%B7%20Python%20%C2%B7%20Rust-0f766e.svg)](#parite-polyglotte-v300)
-[![Zéro Magie](https://img.shields.io/badge/Magie%20Runtime-Z%C3%A9ro-1e293b.svg)](#micro-container)
+[![Micro-noyau : Plat](https://img.shields.io/badge/Micro--noyau-Plat-1e293b.svg)](#micro-container)
 [![12 Garde-fous](https://img.shields.io/badge/Garde--fous-12%20Contr%C3%B4les%20Auto-7c3aed.svg)](#douze-garde-fous)
 
 <p align="center">
@@ -19,7 +19,7 @@ Si vous codez avec des agents IA (Cursor, Claude Code, Codex, Antigravity), vous
 - **Les humains ne relisent que ~15 % du code** — des règles métier courtes en français/anglais clair, les permissions, les tags vie privée et un fichier d'assemblage d'environ 50 lignes.
 - **La machine prouve les ~85 % restants en ~0,2 seconde** — en simulant en mémoire 200 « mauvais jours sur Internet » (timeouts, webhooks dupliqués, agents IA imprudents) et en prouvant automatiquement qu'un refactor n'a provoqué **zéro** changement de comportement.
 
-> **Documentation à deux niveaux :** chaque section ci-dessous est écrite en **français clair pour tout développeur ayant 2 ans d'expérience** (sans aucun prérequis en théorie d'architecture). Vous voulez les concepts formels et les références académiques/industrielles ? Ouvrez n'importe quel menu déroulant **`🎓 Théorie & Références`** — ou parcourez le guide complet [`docs/CONCEPTS.md`](./docs/CONCEPTS.md).
+> **Documentation à deux niveaux :** chaque section commence par une explication pratique ; ouvrez les blocs **`🎓 Théorie & Références`** pour les concepts formels et références, ou consultez [`docs/CONCEPTS.md`](./docs/CONCEPTS.md).
 
 ---
 
@@ -45,11 +45,11 @@ Pourquoi une CI classique est-elle si lente ? Parce que lorsque votre logique m�
 
 ### Les 3 leviers qui font passer la CI de 30 minutes à ~10 secondes
 
-1. **Tester 200 « mauvais jours » en RAM en ~0,2 seconde (zéro Docker, zéro réseau, zéro Chrome)** :
+1. **Tester 200 « mauvais jours » en RAM en ~0,2 seconde** :
    Crux garde votre logique métier 100 % séparée du réseau et de l'horloge système. Il peut donc exécuter **200 sessions de stress-test aléatoires (`2 700+` actions + webhooks dupliqués + timeouts + faux attaquants) dans un seul processus Node/Python/Rust en moins d'une seconde**.
 2. **Supprimer le « théâtre CI » lent et fragile** :
-   Finis les centaines de tests unitaires mockés qui cassent dès qu'on renomme un helper, et finis les seuils arbitraires de `% line coverage` (une IA atteint 95 % de couverture sans rien prouver). On ne garde que les preuves réelles : **100 % des règles métier survivent au chaos + les 4 classes d'attaquants sont bloquées**.
-3. **Découper la CI en 3 niveaux de vitesse** (vous conservez bien sûr vos tests sur vraie BDD/Stripe/navigateur — mais vous arrêtez de lancer les plus lents à chaque commit !) :
+   Finis les centaines de tests unitaires mockés qui cassent dès qu'on renomme un helper, et finis les seuils arbitraires de `% line coverage`. On ne garde que les preuves réelles : **100 % des règles métier survivent au chaos + les 4 classes d'attaquants sont bloquées**.
+3. **Découper la CI en 3 niveaux de vitesse** :
 
 <p align="center">
   <img src="./docs/assets/fr/02-ci-speed-tiers.svg" alt="Pourquoi la CI PR passe de 30 minutes à environ 10 secondes en 3 niveaux" width="100%" />
@@ -67,11 +67,11 @@ La pyramide des tests classique s'inverse avec le code généré par IA : produi
 
 </details>
 
-### Mise en place copier-coller dans GitHub Actions (3 étapes, 2 minutes)
+### Intégration GitHub Actions
 
-Plutôt que d'entretenir 80 lignes de YAML fragile plein de `sed` et de `bash`, **`npx crux ci`** enchaîne les 5 contrôles rapides en une seule commande — et fonctionne à l'identique sur votre machine avant même de pusher !
+**`npx crux ci`** exécute les 5 contrôles rapides en une commande, dans GitHub Actions comme en local avant de pusher.
 
-#### Étape 1 — Ajoutez `.github/workflows/crux.yml` (24 lignes, zéro bash)
+#### Étape 1 — Ajoutez `.github/workflows/crux.yml`
 
 ```yaml
 name: Crux Fast PR Gates
@@ -105,18 +105,18 @@ jobs:
           path: crux-board.html
 ```
 
-> **Ce que cette unique commande `npx crux ci` exécute automatiquement :**
-> 1. Vérifie les **12 garde-fous d'architecture** (`crux lint`, passez `--src-dir src/crux` pendant une migration progressive).
+> **Ce que `npx crux ci` exécute automatiquement :**
+> 1. Les **12 garde-fous d'architecture** (`crux lint`, passez `--src-dir src/crux` pendant une migration progressive).
 > 2. Sur les PR, lit automatiquement le titre et les fichiers modifiés depuis GitHub Actions et applique les **5 verrous de catégorie PR** (`crux pr-check`).
-> 3. Lance le **stress-test 200 mauvais jours en RAM + l'audit des 4 classes d'attaquants** (~0,2 s).
+> 3. Le **stress-test 200 mauvais jours en RAM + l'audit des 4 classes d'attaquants** (~0,2 s).
 > 4. Sur les PR `[REFACTOR]`, compare contre `origin/main` (`crux diff --require-empty`) et **auto-merge** s'il y a `0` changement de comportement.
-> 5. Génère **`crux-board.html`** (avec le diff visuel des permissions) et publie un résumé Markdown directement dans le job GitHub Actions !
+> 5. Génère **`crux-board.html`** avec le diff visuel des permissions et publie un résumé Markdown dans le job GitHub Actions.
 >
-> **Lancez-le en local avant de pusher :** `npx crux ci --app dist/src/app.js` (ou testez un titre de PR localement avec `--pr-title "[REFACTOR] Nettoyage"`).
+> **En local :** `npx crux ci --app dist/src/app.js` (testez un titre de PR avec `--pr-title "[REFACTOR] Nettoyage"`).
 
-#### Étape 2 — Ajoutez `.github/CODEOWNERS` UNIQUEMENT sur les ~15 % de fichiers humains
+#### Étape 2 — Ajoutez `.github/CODEOWNERS` sur les ~15 % de fichiers humains
 
-Dans GitHub **Settings → General**, cochez **Allow auto-merge**, puis configurez la protection de branche pour exiger la validation **CODEOWNERS** (et non une approbation globale sur chaque fichier). Les humains sont **toujours** notifiés dès qu'une règle métier ou une permission bouge, tandis que les PR `[REFACTOR]` prouvées identiques se mergent toutes seules :
+Dans GitHub **Settings → General**, activez **Allow auto-merge**, puis configurez la protection de branche pour exiger la validation **CODEOWNERS**. Les humains sont notifiés dès qu'une règle métier ou une permission bouge, tandis que les PR `[REFACTOR]` prouvées identiques se mergent automatiquement :
 
 ```text
 # .github/CODEOWNERS — Relecture humaine exigée UNIQUEMENT sur les ~15 % Crux
@@ -221,9 +221,7 @@ En sûreté de l'IA, modifier la fonction d'objectif ou l'oracle de test pour ma
 
 ## 4. Ce que fait vraiment `createCruxApp` (la porte d'entrée unique de votre app)
 
-Ne vous laissez pas impressionner par le terme *« micro-container »* : il n'y a **aucun décorateur, aucune injection de dépendance magique et aucun framework lourd**.
-
-`createCruxApp` (TS), `create_crux_app` (Python) et `CruxApp` (Rust) ne sont qu'une **petite porte d'entrée d'environ 50 lignes (`src/app.*`)** agissant comme un middleware impossible à contourner sur chaque commande de votre app :
+`createCruxApp` (TS), `create_crux_app` (Python) et `CruxApp` (Rust) forment une porte d'entrée d'environ 50 lignes (`src/app.*`), sans décorateurs ni réflexion. Chaque commande traverse quatre étapes :
 
 1. **Étape 1 — Porte de droits** : avant même que votre code tourne, vérifie *qui appelle* (humain, agent IA muni d'un jeton d'approbation, webhook vérifié ou tâche système). Refusé ? Arrêt immédiat et log d'audit masqué.
 2. **Étape 2 — Workflow pur (`sync`)** : calcule le nouvel état + la liste des appels externes à déclencher.
@@ -236,7 +234,7 @@ Parce que toutes les briques sont déclarées dans cet **unique** fichier `src/a
   <img src="./docs/assets/fr/04-micro-container.svg" alt="Ce que fait vraiment createCruxApp : 4 étapes impossibles à contourner et 4 sorties automatiques" width="100%" />
 </p>
 
-### Code réel : `examples/ts/src/app.ts` (tout le câblage tient sur un écran)
+### Exemple : `examples/ts/src/app.ts`
 
 ```ts
 export function createApp(opts: { variant?: TicketVariant } = {}) {
@@ -281,7 +279,7 @@ export function createApp(opts: { variant?: TicketVariant } = {}) {
 
 ---
 
-## 5. Comment fonctionnent les grandes idées (en clair + théorie dépliable)
+## 5. Concepts clés
 
 ### A. Le stress-test rapide des « 200 mauvais jours »
 Plutôt que d'écrire 200 tests unitaires mockés, Crux fait tourner votre **vrai** code en mémoire face à un faux Internet piloté par un unique nombre appelé **seed** (`seed=1` à `seed=200`). Chaque « mauvais jour » enchaîne des actions aléatoires, des webhooks doublés, des timeouts Stripe et des acteurs hostiles — en vérifiant toutes vos règles métier après chaque étape.
@@ -299,10 +297,10 @@ Popularisé par **FoundationDB** et **TigerBeetle**, le **Deterministic Simulati
 ### B. Le contrôle automatique « Ce refactor a-t-il cassé quelque chose ? »
 Imaginez qu'un agent IA nettoie 600 lignes de code dans une PR `[REFACTOR]`. Comment être sûr qu'il n'a pas discrètement cassé un cas limite ?
 
-Crux extrait `origin/main` dans un dossier temporaire propre et rejoue **exactement les mêmes 160 actions** sur les deux versions — **jamais contre votre vraie base de production**, mais contre le **tout petit monde simulé en RAM** créé par `initState()` (un objet d'une vingtaine de lignes en mémoire contenant 2 places de test, de faux paiements Stripe, la file de retries et les événements analytics). Après chaque étape, Crux hache l'intégralité de cet objet RAM (~0,05 ms) et compare `main` à votre PR :
+Crux extrait `origin/main` dans un dossier temporaire propre et rejoue **exactement les mêmes 160 actions** sur les deux versions à partir du **monde simulé en RAM** créé par `initState()` (un objet en mémoire contenant les places de test, les paiements Stripe simulés, la file de retries et les événements analytics). Après chaque étape, Crux hache l'intégralité de cet objet RAM (~0,05 ms) et compare `main` à votre PR :
 
 <p align="center">
-  <img src="./docs/assets/fr/05-cross-commit-diff.svg" alt="Diff inter-commits : comparer origin/main et la branche PR sur le mini-monde simulé en RAM" width="100%" />
+  <img src="./docs/assets/fr/05-cross-commit-diff.svg" alt="Diff inter-commits : comparer origin/main et la branche PR sur l'état simulé en RAM" width="100%" />
 </p>
 
 <details>
@@ -346,9 +344,9 @@ Quand Stripe fait un timeout après 10 secondes, **vous ne savez pas si la carte
 
 <a id="douze-garde-fous"></a>
 
-## 6. Les 12 garde-fous automatisés (en clair + codes CI)
+## 6. Les 12 garde-fous automatisés
 
-Au lieu de regex fragiles qui cassent sur un commentaire, `crux lint` lit la vraie structure de votre code TypeScript, Python ou Rust (comme un compilateur) et applique **12 règles de sécurité simples**. Le petit code `ARCH-xxx` est simplement l'identifiant affiché dans les logs si un contrôle échoue :
+`crux lint` analyse l'arbre syntaxique TypeScript, Python ou Rust pour appliquer **12 règles d'architecture et de sécurité**. Chaque code `ARCH-xxx` identifie la règle correspondante dans les logs CI :
 
 | Famille | Règle en clair | Code CI | Ce que la règle bloque ou exige |
 |---|---|---|---|

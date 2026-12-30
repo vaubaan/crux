@@ -50,7 +50,7 @@
   <rect x="24" y="20" width="6" height="40" rx="3" fill="#34d399"/>
   <text x="42" y="36" class="t-mono" font-size="11" font-weight="700" letter-spacing="0.8" fill="#34d399">CI/CD ACCELERATION</text>
   <text x="42" y="57" class="t-sans" font-size="20" font-weight="700" fill="#f1f5f9">Why PR CI Drops From 30 Minutes to ~10 Seconds</text>
-  <text x="1092" y="55" text-anchor="end" class="t-sans" font-size="12.5" fill="#94a3b8">1 command: npx crux ci — zero Docker or Chrome on every push</text>
+  <text x="1092" y="55" text-anchor="end" class="t-sans" font-size="12.5" fill="#94a3b8">1 command: npx crux ci</text>
   <line x1="24" y1="74" x2="1096" y2="74" stroke="#26334d" stroke-width="1"/>
   <rect x="28" y="92" width="1064" height="150" rx="14" fill="url(#greenZone)" stroke="#155e54" stroke-width="1.5"/>
   <rect x="46" y="106" width="210" height="24" rx="12" fill="#064e3b" stroke="#10b981" stroke-width="1"/>
@@ -92,7 +92,7 @@
   <rect x="844" y="282" width="148" height="24" rx="12" fill="#1e293b" stroke="#475569" stroke-width="1"/>
   <text x="918.0" y="298" text-anchor="middle" class="t-mono" font-size="11" font-weight="700" fill="#f1f5f9">NON-BLOCKING</text>
   <text x="594" y="330" class="t-sans" font-size="14" font-weight="700" fill="#f1f5f9">Slow Browser E2E &amp; Production Shadow Replay</text>
-  <text x="594.0" y="352.0" text-anchor="start" class="t-sans" font-size="11.8" font-weight="400" fill="#94a3b8">• Playwright E2E moved off PRs (no flaky blockers on every commit)</text>
+  <text x="594.0" y="352.0" text-anchor="start" class="t-sans" font-size="11.8" font-weight="400" fill="#94a3b8">• Playwright E2E runs nightly off the PR critical path</text>
   <text x="594.0" y="371.0" text-anchor="start" class="t-sans" font-size="11.8" font-weight="400" fill="#94a3b8">• Anonymized replay of real prod webhooks against your fakes</text>
   <text x="594.0" y="390.0" text-anchor="start" class="t-sans" font-size="11.8" font-weight="400" fill="#94a3b8">• Any prod incident becomes a permanent regression seed</text>
 </svg>
