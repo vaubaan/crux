@@ -57,8 +57,20 @@ In distributed systems engineering, this technique is **Deterministic Simulation
 ### The simple version
 Suppose an AI agent cleans up 600 lines of messy code in a `[REFACTOR]` PR. How can you trust it didn't subtly change behavior without reading all 600 lines?
 
-Crux checks out `origin/main` in a clean temp folder, runs the **exact same 160 test actions** on `main` and on your PR branch, takes a full snapshot hash of the entire app state after every single step, and compares them:
-- **0 differences found**: your refactor produces the exact same outcome and exact same state on every step → safe to **auto-merge with 0 minutes of human review**.
+Crux checks out `origin/main` in a clean temp folder and runs the **exact same 160 test actions** on both `main` and your PR branch — **never touching your real production database**. Instead, it runs on the **tiny in-memory fake world** created by `initState()` (just a ~20-line object in RAM):
+
+```json
+{
+  "event": { "id": "event_1", "capacity": 2 },
+  "tickets": { "t1": { "status": "confirmed" } },
+  "payments": { "charges": { "t1": { "status": "paid" } } },
+  "obligations": [],
+  "notifications": { "events": [{ "event": "ticket.reserved" }] }
+}
+```
+
+After every single step, Crux automatically hashes **every field of that tiny RAM object** (~0.05 ms, sorting keys alphabetically so nothing can be forgotten) and compares `main` vs. your PR:
+- **0 differences found**: your refactor produces the exact same outcome and exact same in-memory world on every step → safe to **auto-merge with 0 minutes of human review**.
 - **1+ difference found**: CI **blocks** the `[REFACTOR]` PR and prints the exact broken step (*"Before: `ticket.refund` → `refunded`, After: `ticket.refund` → `denied`"*).
 
 ```mermaid
@@ -66,10 +78,10 @@ flowchart LR
     MAIN["Commit A: origin/main (extracted cleanly via git archive)"]
     PR["Commit B: Your PR Branch (e.g. 600-line AI cleanup)"]
 
-    G1["Run 160 deterministic actions -> hash FULL app state after each step"]
-    G2["Run exact same 160 actions -> hash FULL app state after each step"]
+    G1["Run 160 actions on tiny in-memory fake world -> hash full RAM snapshot"]
+    G2["Run exact same 160 actions on tiny in-memory fake world -> hash full RAM snapshot"]
 
-    CMP{"Compare Every Step's Before/After Hash"}
+    CMP{"Compare Every Step's Before/After Snapshot Hash"}
     EMPTY["0 Differences Found (Behavioral Diff == Empty)"]
     DRIFT["1+ Step Changed -> Print Exact Broken Transition"]
 

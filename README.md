@@ -370,15 +370,17 @@ Pioneered by **FoundationDB** and **TigerBeetle**, **Deterministic Simulation Te
 </details>
 
 ### B. Automatic "Did This Refactor Break Anything?" Check
-Suppose an AI agent cleans up 600 lines of code in a `[REFACTOR]` PR. How do you know it didn't subtly break an edge case? Crux checks out `origin/main` in a clean temp folder, runs the **exact same 160 actions** on both versions, hashes the **entire** app state after every step, and compares them:
+Suppose an AI agent cleans up 600 lines of code in a `[REFACTOR]` PR. How do you know it didn't subtly break an edge case?
+
+Crux checks out `origin/main` in a clean temp folder and runs the **exact same 160 actions** against both versions — **not against your real production database**, but against the **tiny in-memory fake world** created by `initState()` (a ~20-line object in RAM holding the 2 test seats, fake Stripe charges, pending retries, and analytics events). After every step, Crux hashes that entire in-memory object (~0.05 ms) and compares `main` vs. your PR:
 
 ```mermaid
 flowchart LR
     MAIN["Commit A: origin/main (extracted cleanly via git archive)"]
     PR["Commit B: Your PR Branch (600-line AI cleanup)"]
-    RUN1["Run 160 deterministic actions -> hash FULL app state after each step"]
-    RUN2["Run exact same 160 actions -> hash FULL app state after each step"]
-    DIFF{"Compare Every Step's Before/After Hash"}
+    RUN1["Run 160 actions on tiny in-memory fake world -> hash full RAM snapshot"]
+    RUN2["Run exact same 160 actions on tiny in-memory fake world -> hash full RAM snapshot"]
+    DIFF{"Compare Every Step's Before/After Snapshot Hash"}
     OK["0 Differences Found -> AUTO-MERGE [REFACTOR] (0 min review)"]
     BAD["1+ Difference Found -> BLOCK PR & Print Exact Broken Step"]
 
