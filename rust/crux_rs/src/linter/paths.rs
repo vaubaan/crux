@@ -164,3 +164,26 @@ pub(super) fn is_allowed_service_role_path(zone_rel: &str) -> bool {
 pub(super) fn is_test_file(zone_rel: &str) -> bool {
     zone_rel.ends_with("_test.rs") || zone_rel.ends_with("_tests.rs")
 }
+
+/// Return `true` for canonical Rust root entry files allowed directly under `--src-dir`.
+pub(super) fn is_allowed_root_entry_file(zone_rel: &str) -> bool {
+    matches!(zone_rel, "app.rs" | "harness.rs" | "lib.rs" | "main.rs") || is_test_file(zone_rel)
+}
+
+/// Return `true` strictly for paths permitted to perform external I/O or call partner SDKs.
+pub(super) fn is_allowed_io_path(
+    zone_rel: &str,
+    zone: &str,
+    is_test: bool,
+    is_opted_in_main: bool,
+) -> bool {
+    if zone == "platform" || is_test || is_opted_in_main {
+        return true;
+    }
+    if let Some(rest) = zone_rel.strip_prefix("clouds/") {
+        if let Some((_partner, after_partner)) = rest.split_once('/') {
+            return after_partner == "adapter.rs" || after_partner.starts_with("adapter/");
+        }
+    }
+    false
+}

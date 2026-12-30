@@ -114,6 +114,20 @@ export function isAllowedServiceRolePath(zoneRel: string): boolean {
   );
 }
 
+export function isAllowedRootEntryFile(zoneRel: string): boolean {
+  return (
+    zoneRel === 'app.ts' ||
+    zoneRel === 'harness.ts' ||
+    zoneRel === 'index.ts' ||
+    /\.(test|spec)\.ts$/.test(zoneRel)
+  );
+}
+
+export function isAllowedIoPath(zoneRel: string, zone: Zone, isTestFile: boolean): boolean {
+  if (zone === 'platform' || isTestFile) return true;
+  return /^clouds\/[^/]+\/adapter(?:\/|\.[cm]?[jt]s)$/.test(zoneRel);
+}
+
 export function getLineCol(sf: ts.SourceFile, pos: number): { line: number; col: number } {
   const lc = sf.getLineAndCharacterOfPosition(pos);
   return { line: lc.line + 1, col: lc.character + 1 };

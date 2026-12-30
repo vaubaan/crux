@@ -872,3 +872,71 @@ pub fn bad_loops(items: &[usize]) -> usize {
     let clean_rep = run_case("clean", &clean_src);
     assert!(clean_rep.passed, "{:?}", clean_rep.diagnostics);
 }
+
+#[test]
+fn anti_bypass_arch012_and_surface_io_arch004() {
+    let tmp = std::env::temp_dir().join(format!("crux-antibypass-rs-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    let write = |rel: &str, content: &str| {
+        let p = tmp.join(rel);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, content).unwrap();
+    };
+
+    write(
+        "src/yolo/bypass.rs",
+        "pub fn pay() { let _ = reqwest::blocking::get(\"https://api.stripe.com\"); }\n",
+    );
+    write(
+        "src/surface/http_pay.rs",
+        "pub fn pay() { let _ = std::fs::read_to_string(\"/tmp/a\"); let _ = stripe::Client; }\n",
+    );
+    write(
+        "src/clouds/payments/fake.rs",
+        "pub fn charge() { let _ = sqlx::query(\"SELECT 1\"); }\n",
+    );
+    write(
+        "src/clouds/payments/adapter.rs",
+        "pub fn charge() { let _ = reqwest::blocking::get(\"https://api.stripe.com\"); }\n",
+    );
+    write("src/lib.rs", "pub const OK: bool = true;\n");
+
+    let rep = run_rust_arch_lint(&tmp);
+    assert!(!rep.passed);
+
+    let arch012: Vec<&str> = rep
+        .diagnostics
+        .iter()
+        .filter(|d| d.rule == "ARCH-012")
+        .map(|d| d.file.as_str())
+        .collect();
+    assert_eq!(arch012, vec!["src/yolo/bypass.rs"]);
+
+    let arch004: BTreeSet<&str> = rep
+        .diagnostics
+        .iter()
+        .filter(|d| d.rule == "ARCH-004")
+        .map(|d| d.file.as_str())
+        .collect();
+    assert!(arch004.contains("src/yolo/bypass.rs"));
+    assert!(arch004.contains("src/surface/http_pay.rs"));
+    assert!(arch004.contains("src/clouds/payments/fake.rs"));
+    assert!(!arch004.contains("src/clouds/payments/adapter.rs"));
+    assert!(!arch004.contains("src/lib.rs"));
+
+    let clean = run_rust_arch_lint_with_options(
+        &tmp,
+        &LintOptions {
+            src_dir: "src".to_string(),
+            excludes: vec![
+                "yolo/".to_string(),
+                "http_pay.rs".to_string(),
+                "fake.rs".to_string(),
+            ],
+            allow_cli_main: false,
+        },
+    );
+    let _ = fs::remove_dir_all(&tmp);
+    assert!(clean.passed, "{:?}", clean.diagnostics);
+    assert_eq!(clean.files_checked, 2);
+}

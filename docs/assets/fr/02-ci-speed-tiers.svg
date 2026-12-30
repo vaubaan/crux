@@ -62,7 +62,7 @@
   <text x="58" y="168" class="t-sans" font-size="13" font-weight="700" fill="#f1f5f9">1. Build</text>  <text x="58" y="188" class="t-sans" font-size="11.5" fill="#38bdf8">Typecheck rapide</text>  <text x="58" y="208" class="t-mono" font-size="10.5" fill="#94a3b8">tsc / cargo / py</text>
   <line x1="204" y1="185" x2="220" y2="185" stroke="#34d399" stroke-width="1.8" marker-end="url(#arrEmerald)"/>
   <rect x="220" y="144" width="158" height="82" rx="10" fill="#162033" stroke="#274060" stroke-width="1" filter="url(#cardShadow)"/>
-  <text x="232" y="168" class="t-sans" font-size="13" font-weight="700" fill="#f1f5f9">2. Garde-fous</text>  <text x="232" y="188" class="t-sans" font-size="11.5" fill="#38bdf8">12 règles AST</text>  <text x="232" y="208" class="t-mono" font-size="10.5" fill="#94a3b8">0 fuite · 0 hack</text>
+  <text x="232" y="168" class="t-sans" font-size="13" font-weight="700" fill="#f1f5f9">2. Garde-fous</text>  <text x="232" y="188" class="t-sans" font-size="11.5" fill="#38bdf8">13 règles AST</text>  <text x="232" y="208" class="t-mono" font-size="10.5" fill="#94a3b8">0 fuite · 0 bypass</text>
   <line x1="378" y1="185" x2="394" y2="185" stroke="#34d399" stroke-width="1.8" marker-end="url(#arrEmerald)"/>
   <rect x="394" y="144" width="158" height="82" rx="10" fill="#162033" stroke="#274060" stroke-width="1" filter="url(#cardShadow)"/>
   <text x="406" y="168" class="t-sans" font-size="13" font-weight="700" fill="#f1f5f9">3. Verrou PR</text>  <text x="406" y="188" class="t-sans" font-size="11.5" fill="#38bdf8">Anti-triche IA</text>  <text x="406" y="208" class="t-mono" font-size="10.5" fill="#94a3b8">5 préfixes stricts</text>

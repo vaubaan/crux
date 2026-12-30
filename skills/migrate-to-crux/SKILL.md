@@ -29,7 +29,7 @@ flowchart LR
 1. **No big-bang rewrite.** Migrate **one high-risk flow at a time** inside an isolated `src/crux/` Strangler Fig island while legacy routes keep running untouched.
 2. **Respect `@vaubaan/harness` if present.** Check for `.harness-manifest.json` or a checksum header in `AGENTS.md`. If `@vaubaan/harness` governs the repo, **NEVER manually edit `AGENTS.md`** — place Crux agent rules in `docs/skills/crux.skill.md`, `docs/quality/code-quality.md`, and `docs/workflow/coding-workflow.md`, then run `npx vaubaan-harness lint`.
 3. **Never weaken invariants or bypass linters.** Never add linter-ignore comments, never move magic regexes out of `laws/` into `app.*` or fakes, and never edit `laws/`, `platform/`, `domain/policies.*`, or `clouds/*/contract.*` inside an `[IMPL]` or `[REFACTOR]` PR.
-4. **Never delete legacy tests blindly.** Only remove brittle mocked unit tests or demote slow E2E suites **after** the migrated flow passes `ARCH-000..011`, `100%` Chaos DST (`>= 150` seeds), `4/4` `AdversarialPack` coverage, and a green shadow audit.
+4. **Never delete legacy tests blindly.** Only remove brittle mocked unit tests or demote slow E2E suites **after** the migrated flow passes `ARCH-000..012`, `100%` Chaos DST (`>= 150` seeds), `4/4` `AdversarialPack` coverage, and a green shadow audit.
 5. **Surface legacy ambiguities instead of guessing.** Whenever legacy behavior contradicts clean invariants (for example, an unverified webhook or silent cross-tenant read), record it via a shadow audit test + `crux elicit` and ask the human maintainer to decide in the `[LAW]` PR.
 
 ---
@@ -139,11 +139,11 @@ Update the repository's governance files so every human and AI coding agent foll
 1. **PR Contract Template**: create `.github/PULL_REQUEST_TEMPLATE.md` requiring every PR title to start with one of the 5 prefixes:
    - `[LAW]` — Laws, cloud contracts (`FIELD_CLASSIFICATIONS`), shadow audits *(mandatory human review)*.
    - `[PLATFORM]` — `platform/secrets.*`, `platform/telemetry.*`, `domain/policies.*` *(mandatory human + security review)*.
-   - `[IMPL]` — `syncs/`, pure `domain/`, `clouds/*/adapter|fake`, `surface/`, `harness.*` *(verified by `ARCH-000..011` + Chaos DST + `crux board`)*.
+   - `[IMPL]` — `syncs/`, pure `domain/`, `clouds/*/adapter|fake`, `surface/`, `harness.*` *(verified by `ARCH-000..012` + Chaos DST + `crux board`)*.
    - `[REFACTOR]` — Internal refactoring only (`laws/`, `platform/`, `policies.*`, `contract.*`, `tests/**`, and `harness.*` **strictly locked**) *(eligible for zero-human-review auto-merge when `BehavioralDiff == ∅`)*.
    - `[WIDGET]` — Headless MCP Widgets (`surface/widgets/**`, `ARCH-008` CSP & text fallback).
 2. **Agent Instructions**:
-   - **Standard repo**: add the Crux `ARCH-000..011` + anti-reward-hacking contract to `AGENTS.md` (and `CLAUDE.md` / `.cursorrules` if used, pointing to `AGENTS.md` and `WORKFLOW.md`).
+   - **Standard repo**: add the Crux `ARCH-000..012` + anti-reward-hacking contract to `AGENTS.md` (and `CLAUDE.md` / `.cursorrules` if used, pointing to `AGENTS.md` and `WORKFLOW.md`).
    - **`@vaubaan/harness` repo**: do **not** edit `AGENTS.md`; write `docs/skills/crux.skill.md` and update `docs/workflow/coding-workflow.md` + `docs/quality/code-quality.md`, then verify `npx vaubaan-harness lint` exits with `0` errors.
 3. **Copy `WORKFLOW.md`**: include a project-tailored `WORKFLOW.md` documenting the 5 actors and 7 stages.
 
@@ -199,9 +199,9 @@ jobs:
           path: crux-board.html
 ```
 
-`npx crux ci` automatically runs `ARCH-000..011`, reads PR title & diff files from `$GITHUB_EVENT_PATH` for `crux pr-check`, runs 200-seed Chaos DST + `4/4` adversarial audit, runs cross-commit `Behavioral Diff == ∅` on `[REFACTOR]` PRs, generates `crux-board.html`, appends a Markdown summary to `$GITHUB_STEP_SUMMARY`, and triggers `gh pr merge --auto --squash` when `--auto-merge-refactor` is passed.
+`npx crux ci` automatically runs `ARCH-000..012`, reads PR title & diff files from `$GITHUB_EVENT_PATH` for `crux pr-check`, runs 200-seed Chaos DST + `4/4` adversarial audit, runs cross-commit `Behavioral Diff == ∅` on `[REFACTOR]` PRs, generates `crux-board.html`, appends a Markdown summary to `$GITHUB_STEP_SUMMARY`, and triggers `gh pr merge --auto --squash` when `--auto-merge-refactor` is passed.
 
-> **Note on Branch Protection**: To make `[REFACTOR]` auto-merge work smoothly while keeping `[LAW]` and `[PLATFORM]` strictly human-reviewed, use `CODEOWNERS` on `src/crux/laws/**`, `src/crux/platform/**`, `src/crux/domain/policies.*`, and `src/crux/clouds/*/contract.*` rather than requiring manual approvals on every single file in the repository.
+> **Note on Branch Protection**: Require `CODEOWNERS` approval on `src/crux/laws/**`, `src/crux/platform/**`, `src/crux/domain/policies.*`, `src/crux/clouds/*/contract.*`, `src/crux/app.*`, and `.github/**` so `[LAW]` and `[PLATFORM]` stay human-reviewed while proven `[REFACTOR]` PRs auto-merge cleanly.
 
 ---
 
@@ -219,7 +219,7 @@ Repeat Phases 1–2 flow by flow until the legacy monolith disappears:
 
 Before declaring a migration PR complete, confirm EVERY item below passes locally with exit code `0`:
 
-- [ ] `npx crux lint . --src-dir <srcDir>` passes `ARCH-000..011` with **0 violations** (fail-closed, `filesChecked > 0`).
+- [ ] `npx crux lint . --src-dir <srcDir>` passes `ARCH-000..012` with **0 violations** (fail-closed, `filesChecked > 0`).
 - [ ] `src/crux/app.{ts,py,rs}` is a thin wiring manifest (`<= 120` non-empty code lines, 0 loops, 0 regexes, 0 direct I/O).
 - [ ] Every function in `src/crux/laws/**` obeys `ARCH-009` (`<= 20` lines, nesting `<= 2`, 0 magic regexes, 0 `JSON.stringify`).
 - [ ] `npx crux verify . --app <compiledApp> --seeds 200` achieves **100% Chaos Survival** and **4/4 Adversarial Coverage**.
@@ -241,7 +241,7 @@ Include this filled-in summary table in the migration PR description so maintain
 | **Human-reviewed surface for migrated flow** | `<N>` LOC across mixed routes/helpers | `<M>` LOC (`laws/` + `policies.*` + `contract.*` + `app.*`, `<pct>%` of flow) |
 | **Hidden legacy bugs exposed by Shadow Audit** | Unknown | `<count>` bugs caught (`<list>`) |
 | **Mock-mirror unit tests / coverage gates retired** | `<count>` brittle tests / `<X>%` coverage gate | Replaced by `<seeds>`-seed Chaos DST (`100%` survival, `4/4` adversarial) |
-| **PR-blocking E2E & CI time** | `<old_minutes>` min | `<new_seconds>` s (`ARCH-000..011` + DST + `crux-board.html`) |
+| **PR-blocking E2E & CI time** | `<old_minutes>` min | `<new_seconds>` s (`ARCH-000..012` + DST + `crux-board.html`) |
 | **`[REFACTOR]` PR human review required** | Manual line-by-line approval | **0 min** (auto-merged when `Behavioral Diff == ∅`) |
 | **Visual Review Cockpit** | Raw Git diff | Attached `crux-board.html` (SVG Topology + live Security Matrix PR Diff) |
 ```

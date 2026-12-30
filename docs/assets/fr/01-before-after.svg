@@ -89,7 +89,7 @@
   <text x="670.0" y="280" text-anchor="middle" class="t-mono" font-size="11" font-weight="700" fill="#38bdf8">[IMPL]</text>
   <rect x="890" y="264" width="172" height="24" rx="12" fill="#0c3554"/>
   <text x="976.0" y="280" text-anchor="middle" class="t-mono" font-size="11" font-weight="700" fill="#38bdf8">BOARD VISUEL · 2 min</text>
-  <text x="618" y="305" class="t-sans" font-size="13.5" font-weight="700" fill="#f1f5f9">Features, corrections &amp; connecteurs</text>  <text x="618" y="323" class="t-sans" font-size="11.5" fill="#94a3b8">12 garde-fous + 200 mauvais jours + 7 hackers</text>
+  <text x="618" y="305" class="t-sans" font-size="13.5" font-weight="700" fill="#f1f5f9">Features, corrections &amp; connecteurs</text>  <text x="618" y="323" class="t-sans" font-size="11.5" fill="#94a3b8">13 garde-fous + 200 mauvais jours + 7 hackers</text>
   <rect x="602" y="350" width="472" height="82" rx="11" fill="#0f1c2b" stroke="#fbbf24" stroke-opacity="0.45" stroke-width="1.2" filter="url(#cardShadow)"/>
   <rect x="616" y="362" width="146" height="24" rx="12" fill="#45280b" stroke="#fbbf24" stroke-width="1"/>
   <text x="689.0" y="378" text-anchor="middle" class="t-mono" font-size="11" font-weight="700" fill="#fbbf24">[LAW] / [PLATFORM]</text>

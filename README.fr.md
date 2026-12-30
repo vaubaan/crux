@@ -3,7 +3,7 @@
 [![Licence : MIT](https://img.shields.io/badge/Licence-MIT-blue.svg)](./LICENSE)
 [![Langages : TS · Python · Rust](https://img.shields.io/badge/Langages-TS%20%C2%B7%20Python%20%C2%B7%20Rust-0f766e.svg)](#parite-polyglotte-v300)
 [![Micro-noyau : Plat](https://img.shields.io/badge/Micro--noyau-Plat-1e293b.svg)](#micro-container)
-[![12 Garde-fous](https://img.shields.io/badge/Garde--fous-12%20Contr%C3%B4les%20Auto-7c3aed.svg)](#douze-garde-fous)
+[![13 Garde-fous](https://img.shields.io/badge/Garde--fous-13%20Contr%C3%B4les%20Auto-7c3aed.svg)](#treize-garde-fous)
 
 <p align="center">
   <a href="./README.md">🇬🇧 English</a> &nbsp;·&nbsp; <strong>🇫🇷 Français</strong> &nbsp;·&nbsp; <a href="./docs/diagrams.html">Galerie SVG interactive (EN / FR)</a>
@@ -106,7 +106,7 @@ jobs:
 ```
 
 > **Ce que `npx crux ci` exécute automatiquement :**
-> 1. Les **12 garde-fous d'architecture** (`crux lint`, passez `--src-dir src/crux` pendant une migration progressive).
+> 1. Les **13 garde-fous d'architecture** (`crux lint`, passez `--src-dir src/crux` pendant une migration progressive).
 > 2. Sur les PR, lit automatiquement le titre et les fichiers modifiés depuis GitHub Actions et applique les **5 verrous de catégorie PR** (`crux pr-check`).
 > 3. Le **stress-test 200 mauvais jours en RAM + l'audit des 4 classes d'attaquants** (~0,2 s).
 > 4. Sur les PR `[REFACTOR]`, compare contre `origin/main` (`crux diff --require-empty`) et **auto-merge** s'il y a `0` changement de comportement.
@@ -116,15 +116,17 @@ jobs:
 
 #### Étape 2 — Ajoutez `.github/CODEOWNERS` sur les ~15 % de fichiers humains
 
-Dans GitHub **Settings → General**, activez **Allow auto-merge**, puis configurez la protection de branche pour exiger la validation **CODEOWNERS**. Les humains sont notifiés dès qu'une règle métier ou une permission bouge, tandis que les PR `[REFACTOR]` prouvées identiques se mergent automatiquement :
+Dans GitHub **Settings → General**, activez **Allow auto-merge**, puis configurez la protection de branche pour exiger la validation **CODEOWNERS**. Les humains sont notifiés dès qu'une règle métier, une permission ou la CI bouge, tandis que les PR `[REFACTOR]` prouvées identiques se mergent automatiquement :
 
 ```text
-# .github/CODEOWNERS — Relecture humaine exigée UNIQUEMENT sur les ~15 % Crux
+# .github/CODEOWNERS — Relecture humaine exigée sur les ~15 % Crux & le plan de contrôle CI
 /src/laws/               @your-org/maintainers
 /src/platform/           @your-org/maintainers
 /src/domain/policies.*   @your-org/maintainers
 /src/clouds/*/contract.* @your-org/maintainers
 /src/app.*               @your-org/maintainers
+/.github/                @your-org/maintainers
+/package.json            @your-org/maintainers
 ```
 
 #### Étape 3 — Ajoutez `.github/PULL_REQUEST_TEMPLATE.md`
@@ -157,11 +159,11 @@ src/
 |---|---|---|---|
 | **`platform/`** | Lecture des `.env` / secrets (`secrets.*`) et logs masqués (`telemetry.*`) | **Humain** (`[PLATFORM]`) | Logique métier |
 | **`clouds/*/contract.*`** | Liste des champs + tags vie privée (`public`, `internal`, `pii`, `secret`) | **Humain** (`[LAW]`) | Vrais SDK (`stripe`, `fetch`, etc.) |
-| **`clouds/*/adapter & fake`** | Vrais appels API (`adapter`) + faux rapide en RAM (`fake`) | **Machine** (`[IMPL]`) | `console.log` / `print()` / `println!` brut |
+| **`clouds/*/adapter & fake`** | Vrais appels API (`adapter`) + faux rapide en RAM (`fake`) | **Machine** (`[IMPL]`) | `console.log` / `print()` / `println!` brut ; I/O dans `fake.*` |
 | **`domain/`** | Fonctions métier pures + **`policies.*`** (matrice de permissions) | `policies.*` : **Humain** · Reste : **Machine** | `Date.now()`, `Math.random()`, `fetch()`, SDK |
 | **`syncs/`** | Workflows retournant le nouvel état + la liste des effets cloud à exécuter | **Machine** (`[IMPL]`) | Horloges, aléatoire, `fetch()`, SDK, secrets |
 | **`laws/`** | Contrôles courts et lisibles (ex. *« Ne jamais vendre plus de billets que de places »*) | **Humain** (`[LAW]`) | Fonctions `> 20` lignes, `if` trop imbriqués, regex |
-| **`surface/`** | Routes HTTP, outils IA MCP, widgets UI sans état | **Machine** (`[IMPL]`/`[WIDGET]`) | Contourner `app.dispatch(...)` pour appeler `syncs/` ou `adapter` |
+| **`surface/`** | Routes HTTP, outils IA MCP, widgets UI sans état | **Machine** (`[IMPL]`/`[WIDGET]`) | Importer `syncs/` ou `adapter` ; `fetch()` ou SDK/BDD directs |
 | **`src/app.*`** | Mini fichier d'assemblage (~50 lignes) reliant les 6 dossiers | **Humain** (`CODEOWNERS`) | `> 120` lignes, boucles (`for`/`while`), regex, `fetch()` direct |
 
 > **Que signifie « effet `critical` vs. `sink` » dans `syncs/` ?**
@@ -190,15 +192,15 @@ Cette organisation en 6 dossiers est une **Forme Normale** vérifiée mécanique
 
 Dans un dépôt classique, un agent IA qui corrige un bug peut discrètement modifier un test ou assouplir une permission dans la même PR pour faire passer la CI au vert.
 
-Crux l'en empêche grâce à **5 préfixes de titre de PR**. Chaque préfixe n'autorise que certains dossiers et **verrouille tous les autres** en CI (`crux pr-check`) :
+Crux l'en empêche grâce à **5 préfixes de titre de PR**. Chaque préfixe impose une liste blanche stricte et **verrouille tout le reste** en CI (`crux pr-check`) :
 
-| Préfixe de PR / Commit | Quand l'utiliser ? | Dossiers modifiables | Dossiers verrouillés (CI rouge !) | Comment ça merge |
+| Préfixe de PR / Commit | Quand l'utiliser ? | Fichiers autorisés (liste blanche) | Fichiers verrouillés (CI rouge !) | Comment ça merge |
 |---|---|---|---|---|
-| **`[LAW]`** | Ajouter/modifier une règle métier, un schéma vie privée ou un audit shadow | `laws/`, `clouds/*/contract.*`, `tests/shadow-audit*` | Code applicatif (`syncs/`, `adapter.*`) | **Review humaine obligatoire** |
-| **`[PLATFORM]`** | Modifier le chargement des secrets, le masquage des logs ou les droits | `platform/`, `domain/policies.*` | Code applicatif & lois | **Review humaine + sécu obligatoire** |
-| **`[IMPL]`** | Créer une feature, corriger un bug, coder adapters/fakes/routes | `syncs/`, `domain/` pur, `adapter`, `fake`, `surface/`, `harness.*` | **`laws/`, `platform/`, `policies.*`, `contract.*`** | **Contrôle 2 min sur `crux-board.html`** |
-| **`[REFACTOR]`** | Nettoyer ou optimiser le code interne sans changer le comportement | Code applicatif interne uniquement | **`laws/`, `platform/`, `policies.*`, `contract.*`, `tests/**`, `harness.*`** | **Auto-merge 0 min** *(si `crux diff` prouve 0 changement)* |
-| **`[WIDGET]`** | Créer ou modifier un widget UI sans accès réseau | `surface/widgets/`, `surface/web/` | Backend, lois, permissions | **Snapshot visuel + contrôle CSP** |
+| **`[LAW]`** | Ajouter/modifier une règle métier, un schéma vie privée ou un audit shadow | `laws/`, `clouds/*/contract.*`, `app.*`, `tests/shadow-audit*` | Code applicatif (`syncs/`, `adapter.*`), `.github/**`, manifests | **Review humaine obligatoire** |
+| **`[PLATFORM]`** | Modifier secrets, droits, `app.*`, workflows CI ou manifests de build | `platform/`, `domain/policies.*`, `app.*`, `.github/**`, manifests | Code applicatif (`syncs/`, `adapter.*`) | **Review humaine + sécu obligatoire** |
+| **`[IMPL]`** | Créer une feature, corriger un bug, coder adapters/fakes/routes | `syncs/`, `domain/` pur, `adapter`, `fake`, `surface/`, `harness.*`, `tests/**` | **`laws/`, `platform/`, `policies.*`, `contract.*`, `app.*`, `.github/**`, manifests & dossiers cachés** | **Contrôle 2 min sur `crux-board.html`** |
+| **`[REFACTOR]`** | Nettoyer ou optimiser le code interne sans changer le comportement | `syncs/`, `domain/` pur, `adapter`, `fake`, `surface/` hors widgets, `workers/` | **`laws/`, `platform/`, `policies.*`, `contract.*`, `app.*`, `.github/**`, manifests, `tests/**`, `harness.*` & dossiers cachés** | **Auto-merge 0 min** *(si `crux diff` prouve 0 changement)* |
+| **`[WIDGET]`** | Créer ou modifier un widget UI sans accès réseau | `surface/widgets/`, `surface/web/` | Backend, lois, permissions, CI/manifests | **Snapshot visuel + contrôle CSP** |
 
 <p align="center">
   <img src="./docs/assets/fr/03-pr-locks.svg" alt="Les 5 catégories de PR qui empêchent les agents IA de tricher" width="100%" />
@@ -342,11 +344,11 @@ Quand Stripe fait un timeout après 10 secondes, **vous ne savez pas si la carte
 
 ---
 
-<a id="douze-garde-fous"></a>
+<a id="treize-garde-fous"></a>
 
-## 6. Les 12 garde-fous automatisés
+## 6. Les 13 garde-fous automatisés
 
-`crux lint` analyse l'arbre syntaxique TypeScript, Python ou Rust pour appliquer **12 règles d'architecture et de sécurité**. Chaque code `ARCH-xxx` identifie la règle correspondante dans les logs CI :
+`crux lint` analyse l'arbre syntaxique TypeScript, Python ou Rust pour appliquer **13 règles d'architecture et de sécurité**. Chaque code `ARCH-xxx` identifie la règle correspondante dans les logs CI :
 
 | Famille | Règle en clair | Code CI | Ce que la règle bloque ou exige |
 |---|---|---|---|
@@ -355,19 +357,20 @@ Quand Stripe fait un timeout après 10 secondes, **vous ne savez pas si la carte
 | | **Zéro clé admin BDD dans les routes** | `ARCH-006` | Confine `SERVICE_ROLE` dans `platform/secrets.*` et les workers `workers/reconciler*` |
 | **Pureté pour stress-test** | **Ne jamais passer vert sur 0 fichier** | `ARCH-000` | Échoue en CI si `--src-dir` ne trouve aucun fichier (zéro faux-vert silencieux) |
 | | **Zéro horloge / aléatoire dans le noyau** | `ARCH-003` | Interdit `Date.now`, `Math.random`, `uuid4` dans `syncs/` et `domain/` (stress-tests rejouables) |
-| | **Zéro `fetch()` / SDK dans le noyau** | `ARCH-004` | Interdit `fetch()`, `stripe`, `requests`, `reqwest` dans `syncs/` et `domain/` |
+| | **I/O & SDK uniquement dans les adaptateurs** | `ARCH-004` | Interdit `fetch()`, `stripe`, drivers BDD, `requests`, `reqwest` et FS partout hors de `clouds/*/adapter.*` et `platform/` (y compris dans `surface/` et `fake.*`) |
 | | **Chaque tiroir à sa place** | `ARCH-005` | Le noyau ne peut pas importer d'adapters/fakes/secrets/UI ; les widgets n'importent pas le backend |
 | **Vie privée & UI sûre** | **Tagger la vie privée de chaque champ** | `ARCH-007` | Chaque `contract.*` cloud doit classifier ses champs en `public \| internal \| pii \| secret` |
 | | **Widgets sans réseau + mode texte** | `ARCH-008` | Chaque widget UI doit déclarer `allowedDomains` (souvent `[]`) et un fallback texte |
 | **Lisibilité & Porte unique** | **Garder des règles métier ultra-lisibles** | `ARCH-009` | Contraint `laws/` (`<= 20` lignes/fn, max 2 `if` imbriqués, zéro regex cryptique, zéro `JSON.stringify`) |
 | | **Interdit de contourner `src/app.*`** | `ARCH-010` | Routes et outils dans `surface/` doivent passer par `app.dispatch`, jamais appeler `syncs/` ou `adapter` |
 | | **Garder `src/app.*` minuscule et déclaratif** | `ARCH-011` | Plafonne `src/app.*` à `<= 120` lignes de code, zéro boucle `for`/`while`, zéro regex, zéro `fetch()` |
+| | **Zéro dossier fantôme hors des 6 tiroirs** | `ARCH-012` | Refuse tout fichier source non classé sous `src/` hors des 6 tiroirs (`platform/`, `clouds/`, `syncs/`, `domain/`, `laws/`, `surface/`, `workers/`) et des fichiers d'entrée racine |
 
 <details>
 <summary><strong>🎓 Théorie & Références : Vérification AST statique, Contrôle de flux d'information & Sandboxing MCP</strong></summary>
 
 La porte 1a analyse de véritables **Arbres Syntaxiques Abstraits (AST)** (TypeScript Compiler API, module stdlib `ast` de Python et analyseur lexical Rust conscient des commentaires/chaînes sans dépendance externe) pour imposer :
-- **Règles de dépendances architecturales** (`ARCH-003..005`, `ARCH-010..011`) — dans l'esprit d'[ArchUnit](https://www.archunit.org/) et [dependency-cruiser](https://github.com/sverweij/dependency-cruiser).
+- **Règles de dépendances & tiroirs exhaustifs** (`ARCH-003..005`, `ARCH-010..012`) — dans l'esprit d'[ArchUnit](https://www.archunit.org/) et [dependency-cruiser](https://github.com/sverweij/dependency-cruiser).
 - **Hygiène des flux d'information** (`ARCH-001`, `ARCH-002`, `ARCH-006`, `ARCH-007`) — application statique et dynamique légère du *treillis de flux d'information* de Denning & Denning (`CACM`, 1977).
 - **Sandboxing de capacités UI sans réseau** (`ARCH-008`) — [Model Context Protocol](https://modelcontextprotocol.io/) + [W3C CSP3](https://www.w3.org/TR/CSP3/).
 
@@ -392,7 +395,7 @@ Les trois langages embarquent **exactement la même** mini-billetterie (un évé
 | Contrôle | TypeScript ([`examples/ts/`](./examples/ts/)) | Python ([`examples/python/`](./examples/python/)) | Rust ([`examples/rust/`](./examples/rust/)) |
 |---|---|---|---|
 | **Porte d'entrée (`src/app.*`)** | `57` lignes (`<= 120`) | `62` lignes (`<= 120`) | `57` lignes (`<= 120`) |
-| **12 garde-fous automatisés** | `16` fichiers · `0` erreur | `17` fichiers · `0` erreur | `27` fichiers · `0` erreur |
+| **13 garde-fous automatisés** | `16` fichiers · `0` erreur | `17` fichiers · `0` erreur | `27` fichiers · `0` erreur |
 | **Stress-test 150 mauvais jours (`clean`)** | `2 700` étapes · `236` pannes · `100 %` | `2 700` étapes · `236` pannes · `100 %` | `2 700` étapes · `236` pannes · `100 %` |
 | **Audit 4/4 faux hackers** | `4/4` (`100 %`) | `4/4` (`100 %`) | `4/4` (`100 %`) |
 | **Bug volontaire de survente (`buggy_oversell`)** | Attrapé à `seed=4` | Attrapé à `seed=4` | Attrapé à `seed=4` |
@@ -405,9 +408,9 @@ Les trois langages embarquent **exactement la même** mini-billetterie (un évé
 
 ```bash
 npm install
-npm test          # Compile TS + Rust et lance les 54 tests TS, Python et Rust
+npm test          # Compile TS + Rust et lance les 57 tests TS, Python et Rust
 
-# 1. Lancer les 12 garde-fous sur TS, Python et Rust
+# 1. Lancer les 13 garde-fous sur TS, Python et Rust
 npm run lint:arch
 
 # 2. Lancer 150 mauvais jours — puis voir les bugs volontaires attrapés en quelques ms !
@@ -437,7 +440,7 @@ npx crux init ./mon-moteur --lang rust
 |---|---|---|---|
 | **Micro-noyau Porte d'entrée** | `src/core/runtime.ts` (`@vaubaan/crux/runtime`) | `python/crux_py/runtime.py` (`create_crux_app`) | `rust/crux_rs/src/runtime.rs` (`CruxApp`) |
 | **Types fondamentaux** | `src/core/types.ts` (`@vaubaan/crux/core`) | `python/crux_py/core_types.py` | `rust/crux_rs/src/types.rs` |
-| **12 garde-fous automatisés** | `src/tools/ast-linter.ts` (`@vaubaan/crux/lint`) | `python/crux_py/ast_linter.py` (stdlib `ast`) | `rust/crux_rs/src/linter/` (`crux-rs-lint`) |
+| **13 garde-fous automatisés** | `src/tools/ast-linter.ts` (`@vaubaan/crux/lint`) | `python/crux_py/ast_linter.py` (stdlib `ast`) | `rust/crux_rs/src/linter/` (`crux-rs-lint`) |
 | **Verrous de fichiers PR** | `src/tools/pr-contract.ts` (`@vaubaan/crux/pr-contract`) | partagé (`.ts`, `.py`, `.rs`) | partagé |
 | **Stress-test rapide & cas limites** | `src/tools/dst-engine.ts` (`@vaubaan/crux/dst`) | `python/crux_py/dst_engine.py` | `rust/crux_rs/src/dst_engine.rs` |
 | **Diff inter-commits (`--git-base`)** | `src/tools/git-diff-runner.ts` (`@vaubaan/crux/git-diff`) | via `--harness` | via `cargo test` |

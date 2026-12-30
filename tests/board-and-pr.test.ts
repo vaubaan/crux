@@ -76,11 +76,45 @@ test(
     const okPlatform = checkPrContract('PLATFORM', [
       'services/excel-py/src/platform/secrets.py',
       'crates/core/src/domain/policies.rs',
+      '.github/workflows/crux.yml',
+      'package.json',
+      'src/app.ts',
     ]);
-    assert.equal(okPlatform.passed, true);
+    assert.equal(okPlatform.passed, true, JSON.stringify(okPlatform.violations));
     assert.equal(okPlatform.requiresHumanReview, true);
     assert.equal(okPlatform.requiresSecurityReview, true);
     assert.equal(okPlatform.autoMergeEligible, false);
+
+    // Anti-bypass checks: IMPL & REFACTOR cannot touch src/app.*, .github/**, manifests, or ghost folders
+    for (const prType of ['IMPL', 'REFACTOR'] as const) {
+      for (const forbidden of [
+        'src/app.ts',
+        'services/py/src/app.py',
+        '.github/workflows/crux.yml',
+        'package.json',
+        'Cargo.toml',
+        'pyproject.toml',
+      ]) {
+        const res = checkPrContract(prType, [forbidden]);
+        assert.equal(res.passed, false, `Expected ${prType} to block ${forbidden}`);
+        assert.ok(
+          res.violations.some((v) => v.includes('ANTI-REWARD-HACKING')),
+          `Expected ANTI-REWARD-HACKING for ${prType} on ${forbidden}: ${res.violations.join('; ')}`,
+        );
+      }
+      for (const ghost of ['src/yolo/stripe-bypass.ts', 'api/pay.ts', 'scripts/hack.py']) {
+        const res = checkPrContract(prType, [ghost]);
+        assert.equal(res.passed, false, `Expected ${prType} to block ghost file ${ghost}`);
+        assert.ok(
+          res.violations.some((v) => v.includes('ANTI-BYPASS')),
+          `Expected ANTI-BYPASS for ${prType} on ${ghost}: ${res.violations.join('; ')}`,
+        );
+      }
+    }
+
+    // [LAW] may wire src/app.* alongside laws/, but cannot alter CI workflows
+    assert.equal(checkPrContract('LAW', ['src/laws/ticket.ts', 'src/app.ts']).passed, true);
+    assert.equal(checkPrContract('LAW', ['.github/workflows/crux.yml']).passed, false);
   },
 );
 

@@ -17,10 +17,18 @@ FORBIDDEN_SDK_MODULES: frozenset[str] = frozenset(
         "urllib",
         "urllib3",
         "aiohttp",
+        "http",
         "stripe",
         "supabase",
         "posthog",
         "boto3",
+        "psycopg",
+        "psycopg2",
+        "sqlalchemy",
+        "pymongo",
+        "redis",
+        "asyncpg",
+        "sqlite3",
         "socket",
         "subprocess",
     }
@@ -160,6 +168,20 @@ def is_test_file(zone_rel: str) -> bool:
     """Return True if the filename follows Python unit-test naming conventions."""
     base = Path(zone_rel).name
     return base.startswith("test_") or base.endswith("_test.py")
+
+
+def is_allowed_root_entry_file(zone_rel: str) -> bool:
+    """Return True for canonical root entry files permitted directly under `--src-dir`."""
+    return zone_rel in {"app.py", "harness.py", "__init__.py", "__main__.py"} or is_test_file(
+        zone_rel
+    )
+
+
+def is_allowed_io_path(zone_rel: str, zone: str, is_test: bool) -> bool:
+    """Return True only for paths allowed to import external SDKs or invoke filesystem/network I/O."""
+    if zone == "platform" or is_test:
+        return True
+    return bool(re.match(r"^clouds/[^/]+/adapter(?:/|\.py$)", zone_rel))
 
 
 def walk_py_files(src_dir: Path) -> list[Path]:

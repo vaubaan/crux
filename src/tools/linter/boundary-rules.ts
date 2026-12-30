@@ -4,7 +4,7 @@
  */
 import path from 'node:path';
 import ts from 'typescript';
-import { isAllowedServiceRolePath, type Zone } from './path-utils.js';
+import { isAllowedIoPath, isAllowedServiceRolePath, type Zone } from './path-utils.js';
 import type { DiagEmitter } from './readability-gates.js';
 
 export const FORBIDDEN_SDK_IMPORTS = new Set([
@@ -14,13 +14,31 @@ export const FORBIDDEN_SDK_IMPORTS = new Set([
   'posthog-node',
   'axios',
   'node-fetch',
+  'undici',
+  'got',
+  'ky',
+  'pg',
+  'mysql2',
+  'prisma',
+  '@prisma/client',
+  'drizzle-orm',
+  'ioredis',
+  'redis',
+  'mongodb',
+  'firebase-admin',
   'fs',
   'node:fs',
+  'fs/promises',
+  'node:fs/promises',
   'http',
   'node:http',
   'https',
   'node:https',
 ]);
+
+export function isForbiddenSdkImport(spec: string): boolean {
+  return FORBIDDEN_SDK_IMPORTS.has(spec) || spec.startsWith('@aws-sdk/');
+}
 
 export interface FileLintContext {
   readonly absFile: string;
@@ -55,31 +73,29 @@ export function checkImportBoundaries(
   spec: string,
   ctx: FileLintContext,
 ): void {
-  const { absFile, srcDirAbs, relPath, zoneRel, zone, isAppFile, addDiag } = ctx;
+  const { absFile, srcDirAbs, relPath, zoneRel, zone, isAppFile, isTestFile, addDiag } = ctx;
   const resolvedFromSrc = spec.startsWith('.')
     ? path.relative(srcDirAbs, path.resolve(path.dirname(absFile), spec)).replace(/\\/g, '/')
     : spec;
 
-  const isForbiddenAppSdk =
-    FORBIDDEN_SDK_IMPORTS.has(spec) || spec === 'fs/promises' || spec === 'node:fs/promises';
-  if (isAppFile && isForbiddenAppSdk) {
+  if (isAppFile && isForbiddenSdkImport(spec)) {
     addDiag(
       node,
       'ARCH-011',
       `ARCH-011: Direct I/O or external SDK import "${spec}" is forbidden in Composition Root ` +
         `"${relPath}" (must live in clouds/*/adapter.ts).`,
     );
+  } else if (!isAppFile && !isAllowedIoPath(zoneRel, zone, isTestFile) && isForbiddenSdkImport(spec)) {
+    const scopeLabel = zone === 'other' ? `"${relPath}"` : `${zone}/`;
+    addDiag(
+      node,
+      'ARCH-004',
+      `Impure I/O or external SDK import "${spec}" is forbidden inside ${scopeLabel} ` +
+        '(must live in clouds/*/adapter.ts).',
+    );
   }
 
   if (zone === 'syncs' || zone === 'domain') {
-    if (FORBIDDEN_SDK_IMPORTS.has(spec)) {
-      addDiag(
-        node,
-        'ARCH-004',
-        `Impure I/O or external SDK import "${spec}" is forbidden inside ${zone}/ ` +
-          '(must live in clouds/*/adapter.ts).',
-      );
-    }
     if (resolvedFromSrc.includes('/adapter') || resolvedFromSrc.includes('/fake')) {
       addDiag(
         node,
@@ -142,7 +158,7 @@ export function checkImportBoundaries(
 
 /** Enforces ARCH-001 (env), ARCH-002 (console), ARCH-003/004 (purity), and ARCH-006 (secrets). */
 export function checkPurityAndSecurityNode(node: ts.Node, ctx: FileLintContext): void {
-  const { srcDirRel, relPath, zoneRel, zone, isTelemetryFile, isTestFile, addDiag } = ctx;
+  const { srcDirRel, relPath, zoneRel, zone, isAppFile, isTelemetryFile, isTestFile, addDiag } = ctx;
 
   if (
     ts.isPropertyAccessExpression(node) &&
@@ -176,6 +192,22 @@ export function checkPurityAndSecurityNode(node: ts.Node, ctx: FileLintContext):
 
   if (zone === 'syncs' || zone === 'domain') {
     checkDeterministicZoneNode(node, zone, addDiag);
+  }
+
+  if (
+    !isAppFile &&
+    !isAllowedIoPath(zoneRel, zone, isTestFile) &&
+    ts.isCallExpression(node) &&
+    ts.isIdentifier(node.expression) &&
+    node.expression.text === 'fetch'
+  ) {
+    const scopeLabel = zone === 'other' ? `"${relPath}"` : `${zone}/`;
+    addDiag(
+      node,
+      'ARCH-004',
+      `Direct fetch() call is forbidden inside ${scopeLabel} ` +
+        '(route external calls via app.dispatch(...) and clouds/*/adapter.ts).',
+    );
   }
 
   if (
@@ -234,18 +266,6 @@ function checkDeterministicZoneNode(
       'ARCH-003',
       `Nondeterministic "new Date()" is forbidden inside ${zone}/ ` +
         '(inject deterministic clock/step via context).',
-    );
-  }
-  if (
-    ts.isCallExpression(node) &&
-    ts.isIdentifier(node.expression) &&
-    node.expression.text === 'fetch'
-  ) {
-    addDiag(
-      node,
-      'ARCH-004',
-      `Direct fetch() call is forbidden inside ${zone}/ ` +
-        '(declare typed Effect targeting clouds/*/contract.ts).',
     );
   }
 }

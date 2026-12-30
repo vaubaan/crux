@@ -3,7 +3,7 @@
   "version": "3.0.0",
   "type": "module",
   "license": "MIT",
-  "description": "Crux v3.0 — Review the crux. Prove the rest. Polyglot Post-AI Multi-Cloud Software Architecture & Verification Kit (TS / Python / Rust): Flat Composition Root Micro-Kernel (createCruxApp), 6-folder Normal Form, AST/Lexical Boundary Linter (ARCH-000..011), Anti-Reward-Hacking PR Contract Gate, Chaos DST, Auto-Derived Canonical Fingerprints, Cross-Commit Git Behavioral Diff, Turnkey Crux Review Board & Adversarial Pack.",
+  "description": "Crux v3.0 — Review the crux. Prove the rest. Polyglot Post-AI Multi-Cloud Software Architecture & Verification Kit (TS / Python / Rust): Flat Composition Root Micro-Kernel (createCruxApp), 6-folder Normal Form, AST/Lexical Boundary Linter (ARCH-000..012), Anti-Reward-Hacking & Anti-Bypass PR Contract Gate, Chaos DST, Auto-Derived Canonical Fingerprints, Cross-Commit Git Behavioral Diff, Turnkey Crux Review Board & Adversarial Pack.",
   "homepage": "https://github.com/vaubaan/crux#readme",
   "repository": {
     "type": "git",

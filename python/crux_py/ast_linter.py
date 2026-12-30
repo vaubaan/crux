@@ -44,6 +44,8 @@ def _check_imports(
     zone: str,
     zone_rel: str,
     rel_path: str,
+    is_app: bool,
+    is_test: bool,
     add_diag: gates.DiagAdder,
 ) -> None:
     """Enforce ARCH-004 (SDKs), ARCH-005 (import DAG), and ARCH-010 (surface boundary)."""
@@ -61,17 +63,21 @@ def _check_imports(
                 )
                 break
 
+    allow_io = gates.is_allowed_io_path(zone_rel, zone, is_test)
+    seen_sdk: set[str] = set()
     for mod in gates.extract_imported_modules(node):
         top = mod.split(".")[0]
         parts_list = mod.split(".")
+        if not is_app and not allow_io and top in gates.FORBIDDEN_SDK_MODULES and top not in seen_sdk:
+            seen_sdk.add(top)
+            scope_label = f'"{rel_path}"' if zone == "other" else f"{zone}/"
+            add_diag(
+                node,
+                "ARCH-004",
+                f'Impure I/O or external SDK import "{top}" is forbidden inside '
+                f"{scope_label} (move to clouds/*/adapter.py).",
+            )
         if zone in {"syncs", "domain"}:
-            if top in gates.FORBIDDEN_SDK_MODULES:
-                add_diag(
-                    node,
-                    "ARCH-004",
-                    f'Impure I/O or external SDK import "{mod}" is forbidden inside '
-                    f"{zone}/ (move to clouds/*/adapter.py).",
-                )
             if "adapter" in mod or "fake" in mod:
                 add_diag(
                     node,
@@ -96,7 +102,9 @@ def _check_imports(
 def _check_calls(
     node: ast.Call,
     zone: str,
+    zone_rel: str,
     rel_path: str,
+    is_app: bool,
     is_telemetry: bool,
     is_test: bool,
     add_diag: gates.DiagAdder,
@@ -119,13 +127,14 @@ def _check_calls(
                 f"Nondeterministic call {fn_name}() is forbidden inside {zone}/ "
                 "(breaks DST determinism).",
             )
-        if fn_name == "open":
-            add_diag(
-                node,
-                "ARCH-004",
-                f"Direct filesystem open() is forbidden inside {zone}/ "
-                "(pass bytes/rows into pure domain functions).",
-            )
+    if not is_app and not gates.is_allowed_io_path(zone_rel, zone, is_test) and fn_name == "open":
+        scope_label = f'"{rel_path}"' if zone == "other" else f"{zone}/"
+        add_diag(
+            node,
+            "ARCH-004",
+            f"Direct filesystem open() is forbidden inside {scope_label} "
+            "(move I/O to clouds/*/adapter.py).",
+        )
 
 
 def _check_service_role(
@@ -258,19 +267,29 @@ def _lint_file(
         col = getattr(node, "col_offset", 0) + 1
         diagnostics.append(_err(rel_path, line, col, rule, msg))
 
+    is_app = zone_rel == "app.py"
     is_telemetry = zone_rel == "platform/telemetry.py"
     is_test = gates.is_test_file(zone_rel)
 
-    if zone_rel == "app.py":
+    if zone == "other" and not gates.is_allowed_root_entry_file(zone_rel):
+        msg = (
+            f'ARCH-012: Unclassified source file "{rel_path}" is outside the 6 Crux drawers '
+            "(platform/, clouds/, syncs/, domain/, laws/, surface/, workers/) and root entry "
+            "files (app.py, harness.py, __init__.py). Move it into the proper drawer or pass "
+            "--exclude."
+        )
+        diagnostics.append(_err(rel_path, 1, 1, "ARCH-012", msg))
+
+    if is_app:
         gates.check_app_composition_root_gate(tree, source_lines, rel_path, add_diag, diagnostics)
     if zone == "laws":
         gates.check_laws_readability_gate(tree, source_lines, rel_path, add_diag)
 
     for node in ast.walk(tree):
         if isinstance(node, (ast.Import, ast.ImportFrom)):
-            _check_imports(node, zone, zone_rel, rel_path, add_diag)
+            _check_imports(node, zone, zone_rel, rel_path, is_app, is_test, add_diag)
         elif isinstance(node, ast.Call):
-            _check_calls(node, zone, rel_path, is_telemetry, is_test, add_diag)
+            _check_calls(node, zone, zone_rel, rel_path, is_app, is_telemetry, is_test, add_diag)
         elif isinstance(node, (ast.Attribute, ast.Name, ast.Constant)):
             _check_service_role(node, zone, zone_rel, rel_path, src_dir_rel, add_diag)
 

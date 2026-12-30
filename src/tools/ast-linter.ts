@@ -8,6 +8,7 @@ import ts from 'typescript';
 import {
   classifyZone,
   getLineCol,
+  isAllowedRootEntryFile,
   isExcludedPath,
   normalizeSrcDir,
   walkTsFiles,
@@ -139,6 +140,20 @@ function lintSingleFile(
     isTestFile: /\.(test|spec)\.ts$/.test(zoneRel),
     addDiag,
   };
+
+  if (zone === 'other' && !isAllowedRootEntryFile(zoneRel)) {
+    diagnostics.push({
+      file: relPath,
+      line: 1,
+      col: 1,
+      rule: 'ARCH-012',
+      severity: 'error',
+      message:
+        `ARCH-012: Unclassified source file "${relPath}" is outside the 6 Crux drawers ` +
+        '(platform/, clouds/, syncs/, domain/, laws/, surface/, workers/) and root entry files ' +
+        '(app.ts, harness.ts, index.ts). Move it into the proper drawer or pass --exclude.',
+    });
+  }
 
   if (ctx.isAppFile) {
     const appCodeLines = countNonEmptyCodeLines(sf, sf);

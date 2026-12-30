@@ -655,6 +655,44 @@ class CruxPythonTests(unittest.TestCase):
         clean_rep = run_case(doc + comments + code + gen)
         self.assertTrue(clean_rep["passed"], clean_rep["diagnostics"])
 
+    def test_anti_bypass_arch012_and_surface_io_arch004(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="crux-antibypass-py-"))
+        try:
+            def w(rel: str, content: str) -> None:
+                p = tmp / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(content, encoding="utf-8")
+
+            w("src/yolo/bypass.py", "import requests\ndef pay(): return requests.get('https://x')\n")
+            w(
+                "src/surface/http_pay.py",
+                "import stripe\ndef pay():\n    open('/tmp/a')\n    return stripe\n",
+            )
+            w("src/clouds/payments/fake.py", "import httpx\ndef charge(): return httpx\n")
+            w(
+                "src/clouds/payments/adapter.py",
+                "import requests\ndef charge():\n    open('/tmp/a')\n    return requests\n",
+            )
+            w("src/__init__.py", "OK = True\n")
+
+            rep = run_python_arch_lint(tmp)
+            self.assertFalse(rep["passed"])
+            arch012 = [d["file"] for d in rep["diagnostics"] if d["rule"] == "ARCH-012"]
+            self.assertEqual(arch012, ["src/yolo/bypass.py"])
+
+            arch004 = {d["file"] for d in rep["diagnostics"] if d["rule"] == "ARCH-004"}
+            self.assertIn("src/yolo/bypass.py", arch004)
+            self.assertIn("src/surface/http_pay.py", arch004)
+            self.assertIn("src/clouds/payments/fake.py", arch004)
+            self.assertNotIn("src/clouds/payments/adapter.py", arch004)
+            self.assertNotIn("src/__init__.py", arch004)
+
+            clean = run_python_arch_lint(tmp, excludes=["yolo/", "http_pay.py", "fake.py"])
+            self.assertTrue(clean["passed"], clean["diagnostics"])
+            self.assertEqual(clean["filesChecked"], 2)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

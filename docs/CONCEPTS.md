@@ -169,10 +169,10 @@ The 6-folder layout is a strict, mechanically enforced **Normal Form** of **Hexa
 
 ---
 
-## 5. The 12 Automated Safety Guardrails
+## 5. The 13 Automated Safety Guardrails
 
 ### The simple version
-`crux lint` parses your TypeScript, Python, or Rust syntax trees and checks **12 rules** in milliseconds.
+`crux lint` parses your TypeScript, Python, or Rust syntax trees and checks **13 rules** in milliseconds.
 
 When CI prints a code like `ARCH-009`, it is just a short log tag pointing to one of these 4 plain-English groups:
 
@@ -183,13 +183,14 @@ When CI prints a code like `ARCH-009`, it is just a short log tag pointing to on
 | | **No Admin DB Keys in User Routes** | `ARCH-006` | Using `SERVICE_ROLE` keys outside `platform/secrets.*` & background reconcilers |
 | **Fast Stress-Test Purity** | **Never Pass on 0 Files** | `ARCH-000` | Misconfigured CI paths scanning 0 files and silently turning green |
 | | **No Real Clocks / Random in Core** | `ARCH-003` | Calling `Date.now()`, `Math.random()`, `uuid4()` in `syncs/` or `domain/` |
-| | **No `fetch()` / SDKs in Core** | `ARCH-004` | Calling `fetch()`, `stripe`, `requests`, `reqwest` in `syncs/` or `domain/` |
+| | **No `fetch()` / SDKs Outside Adapters** | `ARCH-004` | Calling `fetch()`, Stripe, DB drivers, or FS anywhere outside `clouds/*/adapter.*` and `platform/` (including `surface/` and `fake.*`) |
 | | **Keep Drawers Clean** | `ARCH-005` | Core logic importing adapters/fakes/secrets/UI; widgets importing backend code |
 | **Privacy & Safe UI** | **Tag Every Field's Privacy** | `ARCH-007` | Declaring a cloud contract without `FIELD_CLASSIFICATIONS` (`public\|internal\|pii\|secret`) |
 | | **Zero-Network Widgets + Text Mode** | `ARCH-008` | Shipping a widget without `allowedDomains` CSP and `hasTextFallback: true` |
 | **Readable & Unskippable** | **Keep Business Laws Easy to Read** | `ARCH-009` | Bloated laws (`> 20` lines/fn, nesting `> 2`, cryptic regexes, `JSON.stringify` hacks) |
 | | **No Sneaking Past `src/app.*`** | `ARCH-010` | Routes calling `syncs/` or `adapter` directly instead of `app.dispatch(...)` |
 | | **Keep `src/app.*` Tiny** | `ARCH-011` | Dumping business logic, loops, regexes, or I/O into `src/app.*` (`> 120` code lines) |
+| | **No Ghost Folders Outside Drawers** | `ARCH-012` | Placing unclassified source files under `src/` outside the 6 drawers and canonical root entry files |
 
 <details>
 <summary><strong>🎓 Theory & References: Static AST Analysis, Information-Flow Classification & Architectural Linting</strong></summary>
@@ -197,7 +198,7 @@ When CI prints a code like `ARCH-009`, it is just a short log tag pointing to on
 Crux's Gate 1a parses concrete **Abstract Syntax Trees (ASTs)** using the native TypeScript Compiler API (`typescript`), Python's stdlib `ast` module, and a comment/string-aware Rust lexical & block-nesting parser (`crux-rs-lint`, zero external crates).
 
 - **Information-Flow Hygiene**: `ARCH-002` + `ARCH-007` + Stage 4 automatic redaction enforce a lightweight static/dynamic **Information-Flow Control (IFC)** lattice (`public < internal < pii < secret`) with fail-closed defaults (unknown keys default to `pii`).
-- **Cognitive Complexity Bounds (`ARCH-009`, `ARCH-011`)**: Caps non-empty code lines and control-flow nesting depth exclusively on the human-reviewed surface (`laws/` and `app.*`) so AI agents cannot degrade readability into unreviewable procedural loops.
+- **Exhaustive Drawer & Complexity Bounds (`ARCH-004`, `ARCH-009`, `ARCH-010..012`)**: Confining external I/O to `clouds/*/adapter.*` and rejecting unclassified folders prevents bypassing the Composition Root while capping line count and nesting on `laws/` and `app.*`.
 - **Primary references**:
   - Dorothy E. Denning & Peter J. Denning (1977), *"Certification of Programs for Secure Information Flow"*, Communications of the ACM 20(7).
   - TypeScript Compiler API — [github.com/microsoft/TypeScript/wiki/Using-the-Compiler-API](https://github.com/microsoft/TypeScript/wiki/Using-the-Compiler-API); Python `ast` — [docs.python.org/3/library/ast.html](https://docs.python.org/3/library/ast.html).

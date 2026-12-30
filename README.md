@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Languages: TS · Python · Rust](https://img.shields.io/badge/Languages-TS%20%C2%B7%20Python%20%C2%B7%20Rust-0f766e.svg)](#exact-polyglot-parity-v300)
 [![Micro-Kernel](https://img.shields.io/badge/Micro--Kernel-Flat%20DI-1e293b.svg)](#4-what-createcruxapp-actually-does-your-apps-single-front-door)
-[![12 Guardrails](https://img.shields.io/badge/Guardrails-12%20Automated%20Checks-7c3aed.svg)](#6-the-12-automated-guardrails)
+[![13 Guardrails](https://img.shields.io/badge/Guardrails-13%20Automated%20Checks-7c3aed.svg)](#6-the-13-automated-guardrails)
 
 <p align="center">
   <strong>🇬🇧 English</strong> &nbsp;·&nbsp; <a href="./README.fr.md">🇫🇷 Français</a> &nbsp;·&nbsp; <a href="./docs/diagrams.html">Interactive SVG Gallery (EN / FR)</a>
@@ -106,7 +106,7 @@ jobs:
 ```
 
 > **What `npx crux ci` runs automatically:**
-> 1. All **12 safety guardrails** (`crux lint`, pass `--src-dir src/crux` during gradual migration).
+> 1. All **13 safety guardrails** (`crux lint`, pass `--src-dir src/crux` during gradual migration).
 > 2. On PRs, reads the PR title & changed files automatically from GitHub Actions and enforces the **5 PR category locks** (`crux pr-check`).
 > 3. The **200 bad-day in-memory stress test + 4/4 fake-hacker audit** (~0.2 s).
 > 4. On `[REFACTOR]` PRs, compares against `origin/main` (`crux diff --require-empty`) and **auto-merges** if `0` behavior changed.
@@ -116,15 +116,17 @@ jobs:
 
 #### Step 2 — Add `.github/CODEOWNERS` on the ~15% Human Files
 
-In GitHub **Settings → General**, enable **Allow auto-merge** and set branch protection to require **CODEOWNERS approval**. Humans are pinged whenever business rules or permissions change, while proven `[REFACTOR]` PRs merge automatically:
+In GitHub **Settings → General**, enable **Allow auto-merge** and set branch protection to require **CODEOWNERS approval**. Humans are pinged whenever business rules, permissions, or CI gates change, while proven `[REFACTOR]` PRs merge automatically:
 
 ```text
-# .github/CODEOWNERS — Human review required ONLY on the ~15% Crux
+# .github/CODEOWNERS — Human review required on the ~15% Crux & CI control plane
 /src/laws/               @your-org/maintainers
 /src/platform/           @your-org/maintainers
 /src/domain/policies.*   @your-org/maintainers
 /src/clouds/*/contract.* @your-org/maintainers
 /src/app.*               @your-org/maintainers
+/.github/                @your-org/maintainers
+/package.json            @your-org/maintainers
 ```
 
 #### Step 3 — Add `.github/PULL_REQUEST_TEMPLATE.md`
@@ -157,11 +159,11 @@ src/
 |---|---|---|---|
 | **`platform/`** | Reading `.env` / secrets (`secrets.*`) and safe logging (`telemetry.*`) | **Human** (`[PLATFORM]`) | Business logic |
 | **`clouds/*/contract.*`** | List of fields + privacy labels (`public`, `internal`, `pii`, `secret`) | **Human** (`[LAW]`) | Real SDKs (`stripe`, `fetch`, etc.) |
-| **`clouds/*/adapter & fake`** | Real API calls (`adapter`) + fast in-memory fake (`fake`) | **Machine** (`[IMPL]`) | Raw `console.log` / `print()` / `println!` |
+| **`clouds/*/adapter & fake`** | Real API calls (`adapter`) + fast in-memory fake (`fake`) | **Machine** (`[IMPL]`) | Raw `console.log` / `print()` / `println!`; I/O in `fake.*` |
 | **`domain/`** | Pure business logic + **`policies.*`** (permission rules) | `policies.*`: **Human** · Rest: **Machine** | `Date.now()`, `Math.random()`, `fetch()`, SDKs |
 | **`syncs/`** | Workflow functions returning new state + list of API calls to execute | **Machine** (`[IMPL]`) | Clocks, randomness, `fetch()`, SDKs, secrets |
 | **`laws/`** | Short, plain-English checks (e.g. *"Never sell more tickets than seats"*) | **Human** (`[LAW]`) | Functions `> 20` lines, deep `if` nesting, regexes |
-| **`surface/`** | HTTP routes, MCP AI tools, stateless UI widgets | **Machine** (`[IMPL]`/`[WIDGET]`) | Skipping `app.dispatch(...)` to call `syncs/` or `adapter` directly |
+| **`surface/`** | HTTP routes, MCP AI tools, stateless UI widgets | **Machine** (`[IMPL]`/`[WIDGET]`) | Importing `syncs/` or `adapter`; direct `fetch()` or SDK/DB calls |
 | **`src/app.*`** | Tiny ~50-line wiring file connecting the 6 folders | **Human** (`CODEOWNERS`) | `> 120` lines, loops (`for`/`while`), regexes, direct `fetch()` |
 
 > **What does "critical vs. sink effect" mean in `syncs/`?**
@@ -190,15 +192,15 @@ This 6-folder layout is a mechanically enforced **Normal Form** of **Hexagonal A
 
 In a normal repo, an AI agent fixing a bug can quietly edit a test or loosen a permission check in the same PR so CI turns green.
 
-Crux stops it with **5 PR title prefixes**. Each prefix unlocks ONLY certain folders and **locks everything else** in CI (`crux pr-check`):
+Crux stops it with **5 PR title prefixes**. Each prefix enforces a strict allowlist of folders and **locks everything else** in CI (`crux pr-check`):
 
-| PR / Commit Prefix | Use It When... | Folders You Can Edit | Locked Folders (CI Fails!) | How It Merges |
+| PR / Commit Prefix | Use It When... | Allowed Files (Strict Allowlist) | Locked Files (CI Fails!) | How It Merges |
 |---|---|---|---|---|
-| **`[LAW]`** | Adding/changing a business rule, a cloud privacy schema, or a legacy bug proof | `laws/`, `clouds/*/contract.*`, `tests/shadow-audit*` | App code (`syncs/`, `adapter.*`) | **Human Review Required** |
-| **`[PLATFORM]`** | Changing secrets loading, log redaction, or who-can-do-what permissions | `platform/`, `domain/policies.*` | App code & laws | **Human + Security Review Required** |
-| **`[IMPL]`** | Building a feature, fixing a bug, wiring adapters/fakes/routes | `syncs/`, pure `domain/`, `adapter`, `fake`, `surface/`, `harness.*` | **`laws/`, `platform/`, `policies.*`, `contract.*`** | **2-Min Check on `crux-board.html`** |
-| **`[REFACTOR]`** | Cleaning up or speeding up internal code without changing behavior | Internal app code only | **`laws/`, `platform/`, `policies.*`, `contract.*`, `tests/**`, `harness.*`** | **0-Min Auto-Merge** *(when `crux diff` proves 0 change)* |
-| **`[WIDGET]`** | Building or updating a zero-network UI widget | `surface/widgets/`, `surface/web/` | Backend, laws, permissions | **Visual Snapshot + Allowlist Check** |
+| **`[LAW]`** | Adding/changing a business rule, a cloud privacy schema, or a legacy bug proof | `laws/`, `clouds/*/contract.*`, `app.*`, `tests/shadow-audit*` | App code (`syncs/`, `adapter.*`), `.github/**`, build manifests | **Human Review Required** |
+| **`[PLATFORM]`** | Changing secrets loading, permissions, `app.*`, CI workflows, or build manifests | `platform/`, `domain/policies.*`, `app.*`, `.github/**`, manifests | App code (`syncs/`, `adapter.*`) | **Human + Security Review Required** |
+| **`[IMPL]`** | Building a feature, fixing a bug, wiring adapters/fakes/routes | `syncs/`, pure `domain/`, `adapter`, `fake`, `surface/`, `harness.*`, `tests/**` | **`laws/`, `platform/`, `policies.*`, `contract.*`, `app.*`, `.github/**`, manifests & ghost folders** | **2-Min Check on `crux-board.html`** |
+| **`[REFACTOR]`** | Cleaning up or speeding up internal code without changing behavior | `syncs/`, pure `domain/`, `adapter`, `fake`, non-widget `surface/`, `workers/` | **`laws/`, `platform/`, `policies.*`, `contract.*`, `app.*`, `.github/**`, manifests, `tests/**`, `harness.*` & ghost folders** | **0-Min Auto-Merge** *(when `crux diff` proves 0 change)* |
+| **`[WIDGET]`** | Building or updating a zero-network UI widget | `surface/widgets/`, `surface/web/` | Backend, laws, permissions, CI/manifests | **Visual Snapshot + Allowlist Check** |
 
 <p align="center">
   <img src="./docs/assets/en/03-pr-locks.svg" alt="The 5 PR Categories That Stop AI Agents From Cheating" width="100%" />
@@ -340,9 +342,9 @@ When Stripe times out after 10 seconds, **you don't know if the customer's card 
 
 ---
 
-## 6. The 12 Automated Guardrails
+## 6. The 13 Automated Guardrails
 
-`crux lint` parses TypeScript, Python, and Rust syntax trees to enforce **12 architectural and security rules**. Each `ARCH-xxx` code identifies the corresponding rule in CI logs:
+`crux lint` parses TypeScript, Python, and Rust syntax trees to enforce **13 architectural and security rules**. Each `ARCH-xxx` code identifies the corresponding rule in CI logs:
 
 | Group | Plain-English Rule | CI Code | What It Blocks / Requires |
 |---|---|---|---|
@@ -351,19 +353,20 @@ When Stripe times out after 10 seconds, **you don't know if the customer's card 
 | | **No Admin DB Keys in User Routes** | `ARCH-006` | Keeps `SERVICE_ROLE` strictly inside `platform/secrets.*` and background `workers/reconciler*` |
 | **Fast Stress-Test Purity** | **Never Pass on 0 Files** | `ARCH-000` | Fails CI if `--src-dir` matches `0` files (no silent false-green builds) |
 | | **No Real Clocks / Random in Core** | `ARCH-003` | Bans `Date.now`, `Math.random`, `uuid4` in `syncs/` & `domain/` (keeps stress tests replayable) |
-| | **No `fetch()` / SDKs in Core** | `ARCH-004` | Bans `fetch()`, `stripe`, `requests`, `reqwest` in `syncs/` & `domain/` |
+| | **No `fetch()` / SDKs Outside Adapters** | `ARCH-004` | Bans `fetch()`, `stripe`, DB drivers, `requests`, `reqwest`, and FS everywhere outside `clouds/*/adapter.*` and `platform/` (including `surface/` and `fake.*`) |
 | | **Keep Drawers Clean** | `ARCH-005` | Core logic cannot import adapters/fakes/secrets/UI; widgets cannot import backend code |
 | **Privacy & Safe UI** | **Tag Every Field's Privacy** | `ARCH-007` | Every cloud `contract.*` must tag fields as `public \| internal \| pii \| secret` |
 | | **Zero-Network Widgets + Text Mode** | `ARCH-008` | Every UI widget must list `allowedDomains` (usually `[]`) and support plain-text fallback |
 | **Readable & Unskippable** | **Keep Business Laws Easy to Read** | `ARCH-009` | Keeps `laws/` crisp (`<= 20` lines/fn, max 2 nested `if`s, zero cryptic regexes, no `JSON.stringify`) |
 | | **No Sneaking Past `src/app.*`** | `ARCH-010` | Routes & tools in `surface/` cannot call `syncs/` or `adapter` directly — must use `app.dispatch` |
 | | **Keep `src/app.*` Tiny & Wiring-Only** | `ARCH-011` | Caps `src/app.*` at `<= 120` code lines with zero `for`/`while` loops, zero regexes, zero `fetch()` |
+| | **No Ghost Folders Outside Drawers** | `ARCH-012` | Rejects unclassified source files under `src/` outside the 6 drawers (`platform/`, `clouds/`, `syncs/`, `domain/`, `laws/`, `surface/`, `workers/`) and canonical root entry files |
 
 <details>
 <summary><strong>🎓 Theory & References: Static AST Verification, Information-Flow Control & MCP Sandboxing</strong></summary>
 
 Gate 1a parses native **Abstract Syntax Trees** (TypeScript Compiler API, Python stdlib `ast`, and a zero-crate comment/string-aware Rust lexical analyzer) to enforce:
-- **Architectural Dependency Rules** (`ARCH-003..005`, `ARCH-010..011`) — similar in spirit to [ArchUnit](https://www.archunit.org/) and [dependency-cruiser](https://github.com/sverweij/dependency-cruiser).
+- **Architectural Dependency & Exhaustive Drawer Rules** (`ARCH-003..005`, `ARCH-010..012`) — similar in spirit to [ArchUnit](https://www.archunit.org/) and [dependency-cruiser](https://github.com/sverweij/dependency-cruiser).
 - **Information-Flow Hygiene** (`ARCH-001`, `ARCH-002`, `ARCH-006`, `ARCH-007`) — lightweight static/dynamic enforcement of Denning & Denning's *Information Flow Lattice* (`CACM`, 1977).
 - **Zero-Network UI Capability Sandboxing** (`ARCH-008`) — [Model Context Protocol](https://modelcontextprotocol.io/) + [W3C CSP3](https://www.w3.org/TR/CSP3/).
 
@@ -388,7 +391,7 @@ All three languages include the **exact same** tiny box-office app (an event wit
 | Check | TypeScript ([`examples/ts/`](./examples/ts/)) | Python ([`examples/python/`](./examples/python/)) | Rust ([`examples/rust/`](./examples/rust/)) |
 |---|---|---|---|
 | **Front Door (`src/app.*`)** | `57` lines (`<= 120`) | `62` lines (`<= 120`) | `57` lines (`<= 120`) |
-| **12 Automated Guardrails** | `16` files · `0` errors | `17` files · `0` errors | `27` files · `0` errors |
+| **13 Automated Guardrails** | `16` files · `0` errors | `17` files · `0` errors | `27` files · `0` errors |
 | **150 Bad-Day Stress Test (`clean`)** | `2,700` steps · `236` faults · `100%` | `2,700` steps · `236` faults · `100%` | `2,700` steps · `236` faults · `100%` |
 | **4/4 Fake-Hacker Audit** | `4/4` (`100%`) | `4/4` (`100%`) | `4/4` (`100%`) |
 | **Intentional Oversell Bug (`buggy_oversell`)** | Caught on `seed=4` | Caught on `seed=4` | Caught on `seed=4` |
@@ -401,9 +404,9 @@ All three languages include the **exact same** tiny box-office app (an event wit
 
 ```bash
 npm install
-npm test          # Builds TS + Rust and runs all 54 TS, Python, and Rust tests
+npm test          # Builds TS + Rust and runs all 57 TS, Python, and Rust tests
 
-# 1. Run all 12 guardrails across TS, Python, and Rust
+# 1. Run all 13 guardrails across TS, Python, and Rust
 npm run lint:arch
 
 # 2. Run 150 bad-day stress tests — then watch intentional bugs get caught in milliseconds!
@@ -431,7 +434,7 @@ npx crux init ./my-engine --lang rust
 |---|---|---|---|
 | **Front Door Micro-Kernel** | `src/core/runtime.ts` (`@vaubaan/crux/runtime`) | `python/crux_py/runtime.py` (`create_crux_app`) | `rust/crux_rs/src/runtime.rs` (`CruxApp`) |
 | **Core Types** | `src/core/types.ts` (`@vaubaan/crux/core`) | `python/crux_py/core_types.py` | `rust/crux_rs/src/types.rs` |
-| **12 Automated Guardrails** | `src/tools/ast-linter.ts` (`@vaubaan/crux/lint`) | `python/crux_py/ast_linter.py` (stdlib `ast`) | `rust/crux_rs/src/linter/` (`crux-rs-lint`) |
+| **13 Automated Guardrails** | `src/tools/ast-linter.ts` (`@vaubaan/crux/lint`) | `python/crux_py/ast_linter.py` (stdlib `ast`) | `rust/crux_rs/src/linter/` (`crux-rs-lint`) |
 | **PR Category File Locks** | `src/tools/pr-contract.ts` (`@vaubaan/crux/pr-contract`) | shared (`.ts`, `.py`, `.rs`) | shared |
 | **Fast Stress Test & Edge-Case Finder** | `src/tools/dst-engine.ts` (`@vaubaan/crux/dst`) | `python/crux_py/dst_engine.py` | `rust/crux_rs/src/dst_engine.rs` |
 | **Cross-Commit Diff (`--git-base`)** | `src/tools/git-diff-runner.ts` (`@vaubaan/crux/git-diff`) | via `--harness` | via `cargo test` |

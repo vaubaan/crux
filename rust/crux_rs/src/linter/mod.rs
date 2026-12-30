@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 use self::gates::{check_rust_app_composition_root, check_rust_laws_readability, MAGIC_REGEX_MSG};
 use self::lexer::{strip_rust_comments, strip_rust_string_literals};
 use self::paths::{
-    classify_zone, is_allowed_service_role_path, is_excluded, is_test_file, json_escape,
-    normalize_src_dir, walk_rs_files,
+    classify_zone, is_allowed_io_path, is_allowed_root_entry_file, is_allowed_service_role_path,
+    is_excluded, is_test_file, json_escape, normalize_src_dir, walk_rs_files,
 };
 
 /// Single architectural lint diagnostic emitted by Gate 1a.
@@ -119,8 +119,13 @@ const IMPURE_IO_PATTERNS: &[&str] = &[
     "tokio::fs",
     "tokio::net",
     "reqwest::",
+    "ureq::",
     "hyper::",
     "sqlx::",
+    "diesel::",
+    "tokio_postgres::",
+    "redis::",
+    "mongodb::",
     "stripe::",
 ];
 
@@ -231,7 +236,7 @@ fn check_purity_and_io(
     line_no_str: &str,
     diagnostics: &mut Vec<LintDiagnostic>,
 ) {
-    // ARCH-003 & ARCH-004: Ban nondeterminism and impure I/O inside syncs/ and domain/
+    // ARCH-003: Ban nondeterminism inside syncs/ and domain/
     if ctx.zone == "syncs" || ctx.zone == "domain" {
         for pat in NONDETERMINISTIC_PATTERNS {
             if let Some(col) = line.find(pat) {
@@ -243,13 +248,22 @@ fn check_purity_and_io(
                 push_diag(diagnostics, ctx.rel, line_no, col + 1, "ARCH-003", msg);
             }
         }
+    }
+
+    // ARCH-004: Ban direct I/O and external SDKs everywhere outside clouds/*/adapter.rs & platform/
+    if !ctx.is_app && !is_allowed_io_path(ctx.zone_rel, ctx.zone, ctx.is_test, ctx.is_opted_in_main)
+    {
+        let scope_label = if ctx.zone == "other" {
+            format!("\"{}\"", ctx.rel)
+        } else {
+            format!("{}/", ctx.zone)
+        };
         for pat in IMPURE_IO_PATTERNS {
-            if let Some(col) = line.find(pat) {
-                if !is_preceded_by_path(line, col) {
+            if let Some(col) = line_no_str.find(pat) {
+                if !is_preceded_by_path(line_no_str, col) {
                     let msg = format!(
-                        "Impure I/O or external SDK \"{pat}\" is forbidden inside {}/ \
-                         (move to clouds/*/adapter.rs).",
-                        ctx.zone
+                        "Impure I/O or external SDK \"{pat}\" is forbidden inside {scope_label} \
+                         (move to clouds/*/adapter.rs)."
                     );
                     push_diag(diagnostics, ctx.rel, line_no, col + 1, "ARCH-004", msg);
                 }
@@ -505,6 +519,17 @@ fn lint_file(
         is_opted_in_main: options.allow_cli_main && zone_rel == "main.rs",
         is_app: zone_rel == "app.rs",
     };
+
+    if ctx.zone == "other" && !is_allowed_root_entry_file(ctx.zone_rel) {
+        let msg = format!(
+            "ARCH-012: Unclassified source file \"{}\" is outside the 6 Crux drawers \
+             (platform/, clouds/, syncs/, domain/, laws/, surface/, workers/) and root entry \
+             files (app.rs, harness.rs, lib.rs, main.rs). Move it into the proper drawer or \
+             pass --exclude.",
+            ctx.rel
+        );
+        push_diag(diagnostics, ctx.rel, 1, 1, "ARCH-012", msg);
+    }
 
     let mut contracts = ContractFlags::default();
 

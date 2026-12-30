@@ -482,8 +482,68 @@ export async function badIo() {
       fs.rmSync(tClean, { recursive: true, force: true });
     }
 
-    // 6. Bundled examples/ts (ticket-box) passes ARCH-000..011 cleanly
+    // 6. Bundled examples/ts (ticket-box) passes ARCH-000..012 cleanly
     const ticketBoxRep = runArchLint(TS_EXAMPLE);
     assert.equal(ticketBoxRep.passed, true, JSON.stringify(ticketBoxRep.diagnostics, null, 2));
+  },
+);
+
+test(
+  'Anti-Bypass [ARCH-012 & ARCH-004]: blocks ghost folders and direct fetch/SDKs in surface & fakes',
+  () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crux-antibypass-ts-'));
+    try {
+      // Ghost folder outside the 6 Crux drawers with direct Stripe SDK call
+      writeFixture(
+        tmp,
+        'src/yolo/stripe-bypass.ts',
+        `import Stripe from 'stripe';\nexport const bypass = () => fetch('https://api.stripe.com') || Stripe;\n`,
+      );
+      // Direct fetch() and DB SDK inside surface/ (bypassing app.dispatch)
+      writeFixture(
+        tmp,
+        'src/surface/http/direct-pay.ts',
+        `import pg from 'pg';\nexport const pay = () => fetch('https://api.stripe.com') || pg;\n`,
+      );
+      // Direct network call inside fake.ts
+      writeFixture(
+        tmp,
+        'src/clouds/payments/fake.ts',
+        `export const charge = () => fetch('https://api.stripe.com/v1/charges');\n`,
+      );
+      // Valid adapter.ts and index.ts must pass cleanly
+      writeFixture(
+        tmp,
+        'src/clouds/payments/adapter.ts',
+        `import Stripe from 'stripe';\nexport const call = () => fetch('https://api.stripe.com') || Stripe;\n`,
+      );
+      writeFixture(tmp, 'src/index.ts', `export const ok = true;\n`);
+
+      const rep = runArchLint(tmp);
+      assert.equal(rep.passed, false);
+
+      const arch012Files = rep.diagnostics
+        .filter((d) => d.rule === 'ARCH-012')
+        .map((d) => d.file);
+      assert.deepEqual(arch012Files, ['src/yolo/stripe-bypass.ts']);
+
+      const arch004Files = new Set(
+        rep.diagnostics.filter((d) => d.rule === 'ARCH-004').map((d) => d.file),
+      );
+      assert.ok(arch004Files.has('src/yolo/stripe-bypass.ts'));
+      assert.ok(arch004Files.has('src/surface/http/direct-pay.ts'));
+      assert.ok(arch004Files.has('src/clouds/payments/fake.ts'));
+      assert.ok(!arch004Files.has('src/clouds/payments/adapter.ts'));
+      assert.ok(!arch004Files.has('src/index.ts'));
+
+      // Excluding the bad files leaves adapter.ts + index.ts passing 100%
+      const clean = runArchLint(tmp, {
+        exclude: ['yolo/', 'direct-pay.ts', 'fake.ts'],
+      });
+      assert.equal(clean.passed, true, JSON.stringify(clean.diagnostics, null, 2));
+      assert.equal(clean.filesChecked, 2);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   },
 );

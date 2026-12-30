@@ -57,8 +57,37 @@ function isProtectedTruthFile(raw: string, customSrcDir?: string): boolean {
     f.startsWith('src/laws/') ||
     f.startsWith('src/platform/') ||
     /^src\/domain\/policies\.(ts|py|rs)$/.test(f) ||
-    /^src\/clouds\/[^/]+\/contract\.(ts|py|rs)$/.test(f)
+    /^src\/clouds\/[^/]+\/contract\.(ts|py|rs)$/.test(f) ||
+    /^src\/app\.(ts|py|rs)$/.test(f)
   );
+}
+
+function isControlPlaneFile(raw: string): boolean {
+  const f = normalize(raw);
+  return (
+    f.startsWith('.github/') ||
+    /(^|\/)(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock)$/.test(f) ||
+    /(^|\/)tsconfig(\.[^/]+)?\.json$/.test(f) ||
+    /(^|\/)(pyproject\.toml|requirements[^/]*\.txt|poetry\.lock|uv\.lock)$/.test(f) ||
+    /(^|\/)(Cargo\.toml|Cargo\.lock)$/.test(f) ||
+    /(^|\/)crux\.config\.[^/]+$/.test(f)
+  );
+}
+
+function isAllowedImplCodeFile(raw: string, customSrcDir?: string): boolean {
+  const f = stripServicePrefix(raw, customSrcDir);
+  if (f.startsWith('src/syncs/')) return true;
+  if (f.startsWith('src/domain/') && !/^src\/domain\/policies\.(ts|py|rs)$/.test(f)) {
+    return true;
+  }
+  if (f.startsWith('src/clouds/') && !/^src\/clouds\/[^/]+\/contract\.(ts|py|rs)$/.test(f)) {
+    return true;
+  }
+  if (f.startsWith('src/surface/') && !isWidgetOrDesignFile(raw, customSrcDir)) {
+    return true;
+  }
+  if (f.startsWith('src/workers/')) return true;
+  return /^src\/(index\.ts|lib\.rs|main\.rs|__init__\.py|__main__\.py)$/.test(f);
 }
 
 function isVerificationHarnessFile(raw: string, customSrcDir?: string): boolean {
@@ -91,7 +120,12 @@ function isWidgetOrDesignFile(raw: string, customSrcDir?: string): boolean {
 
 function isPlatformOrPolicyFile(raw: string, customSrcDir?: string): boolean {
   const f = stripServicePrefix(raw, customSrcDir);
-  return f.startsWith('src/platform/') || /^src\/domain\/policies\.(ts|py|rs)$/.test(f);
+  return (
+    f.startsWith('src/platform/') ||
+    /^src\/domain\/policies\.(ts|py|rs)$/.test(f) ||
+    /^src\/app\.(ts|py|rs)$/.test(f) ||
+    isControlPlaneFile(raw)
+  );
 }
 
 function isHarnessMetaFile(f: string): boolean {
@@ -108,9 +142,10 @@ function isHarnessMetaFile(f: string): boolean {
 }
 
 /**
- * Gate 1b — Polyglot PR Contract & Anti-Reward-Hacking Gate (TS, Python, Rust, Monorepos & @vaubaan/harness).
- * Strictly enforces which files each PR type may modify so an [IMPL] or [REFACTOR] agent
- * can NEVER silently weaken laws, policies, secrets, cloud contracts, tests, or verification harnesses.
+ * Gate 1b — Polyglot PR Contract & Anti-Reward-Hacking Gate (TS, Python, Rust, Monorepos &
+ * @vaubaan/harness). Enforces strict file-ownership allowlists per PR type so [IMPL] and
+ * [REFACTOR] PRs cannot bypass the 6 drawers, modify src/app.*, tamper with CI/manifests, or
+ * weaken laws, policies, contracts, tests, or verification harnesses.
  */
 export function checkPrContract(
   prType: PrType,
@@ -133,22 +168,29 @@ export function checkPrContract(
       if (!allowed) {
         violations.push(
           '[LAW] PR may only change laws/, platform/, domain/policies.{ts,py,rs}, ' +
-            'clouds/*/contract.{ts,py,rs}, tests/shadow-audit*.test.* / tests/shadow_audit*, ' +
+            'clouds/*/contract.{ts,py,rs}, app.{ts,py,rs}, tests/shadow-audit*, ' +
+            `or @vaubaan/harness docs — unexpected file: "${f}". ` +
+            'Open a separate [IMPL] or [PLATFORM] PR.',
+        );
+      }
+    } else if (prType === 'PLATFORM') {
+      const allowed =
+        isProtectedTruthFile(f, srcDir) || isControlPlaneFile(f) || isHarnessMetaFile(f);
+      if (!allowed) {
+        violations.push(
+          '[PLATFORM] PR may only change platform/, domain/policies.{ts,py,rs}, ' +
+            'clouds/*/contract.{ts,py,rs}, laws/, app.{ts,py,rs}, .github/**, build manifests, ' +
             `or @vaubaan/harness docs — unexpected file: "${f}". ` +
             'Open a separate [IMPL] PR for implementation changes.',
         );
       }
-    } else if (prType === 'PLATFORM') {
-      const allowed = isProtectedTruthFile(f, srcDir) || isHarnessMetaFile(f);
-      if (!allowed) {
-        violations.push(
-          '[PLATFORM] PR may only change laws/, platform/, domain/policies.{ts,py,rs}, ' +
-            `clouds/*/contract.{ts,py,rs}, or @vaubaan/harness docs — unexpected file: "${f}". ` +
-            'Open a separate [IMPL] PR for implementation changes.',
-        );
-      }
     } else if (prType === 'IMPL') {
-      if (isProtectedTruthFile(f, srcDir)) {
+      if (isControlPlaneFile(f)) {
+        violations.push(
+          `ANTI-REWARD-HACKING BLOCK: [IMPL] PR cannot modify CI/build/manifest file "${f}". ` +
+            'Open a human-reviewed [PLATFORM] PR.',
+        );
+      } else if (isProtectedTruthFile(f, srcDir)) {
         violations.push(
           `ANTI-REWARD-HACKING BLOCK: [IMPL] PR cannot modify protected truth/security file "${f}". ` +
             'Open a human-reviewed [LAW] or [PLATFORM] PR first.',
@@ -157,12 +199,29 @@ export function checkPrContract(
         violations.push(
           `[IMPL] PR should not bundle UI widget changes ("${f}"). Open a dedicated [WIDGET] PR.`,
         );
+      } else {
+        const allowed =
+          isAllowedImplCodeFile(f, srcDir) ||
+          isVerificationHarnessFile(f, srcDir) ||
+          isTestFile(f) ||
+          isHarnessMetaFile(f);
+        if (!allowed) {
+          violations.push(
+            `ANTI-BYPASS BLOCK: [IMPL] PR cannot modify unclassified file "${f}" outside ` +
+              'the Crux drawers (syncs/, domain/, clouds/*/adapter|fake, surface/, workers/, ' +
+              'harness.*, tests/**).',
+          );
+        }
       }
     } else if (prType === 'REFACTOR') {
-      if (isProtectedTruthFile(f, srcDir)) {
+      if (isControlPlaneFile(f)) {
+        violations.push(
+          `ANTI-REWARD-HACKING BLOCK: [REFACTOR] PR cannot modify CI/build/manifest file "${f}".`,
+        );
+      } else if (isProtectedTruthFile(f, srcDir)) {
         violations.push(
           `ANTI-REWARD-HACKING BLOCK: [REFACTOR] PR cannot modify "${f}". ` +
-            'Pure refactors must keep laws, policies, platform, and contracts untouched.',
+            'Pure refactors must keep laws, policies, platform, contracts, and app.* untouched.',
         );
       } else if (isTestFile(f) || isVerificationHarnessFile(f, srcDir)) {
         violations.push(
@@ -172,6 +231,12 @@ export function checkPrContract(
       } else if (isWidgetOrDesignFile(f, srcDir)) {
         violations.push(
           `[REFACTOR] PR cannot mix widget visual edits ("${f}"). Use a [WIDGET] PR.`,
+        );
+      } else if (!isAllowedImplCodeFile(f, srcDir)) {
+        violations.push(
+          'ANTI-BYPASS BLOCK: [REFACTOR] PR may only modify internal code inside the Crux ' +
+            `drawers (syncs/, pure domain/, clouds/*/adapter|fake, surface/, workers/) — ` +
+            `forbidden file: "${f}".`,
         );
       }
     } else if (prType === 'WIDGET') {
