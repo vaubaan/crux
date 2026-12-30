@@ -524,7 +524,7 @@ sequenceDiagram
     Note over Caller,Rec: 3. Rogue AI Agent Tries ticket.refund(t1) Without Human Approval
     Caller->>App: dispatch(AI Agent [no approvalToken], "ticket.refund", t1)
     App->>App: Step 1 Permission Gate -> DENIED (approval token required)
-    App-->>Caller: Blocked! (Workflow & Stripe NEVER called; audit log redacted)
+    App-->>Caller: Blocked! (Workflow & Stripe NEVER called, audit log redacted)
 ```
 
 ### Exact 3-Language Parity (`ticket-box`)
