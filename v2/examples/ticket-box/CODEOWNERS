@@ -1,0 +1,8 @@
+# Humans own the rules. Everything else is verified by the machine.
+/src/laws/            @your-org/product-owners
+/src/policy.ts        @your-org/product-owners
+/src/app.ts           @your-org/product-owners
+/src/clouds/*/contract.ts @your-org/product-owners
+/crux.config.json     @your-org/platform
+/.github/             @your-org/platform
+/AGENTS.md            @your-org/platform

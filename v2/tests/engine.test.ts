@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { defineAction, defineApp, defineCloud, defineFake, defineLaw, defineSim, runSim, type Principal } from '../src/index.js';
+
+const owner: Principal = { kind: 'user', id: 'o', tenant: 'acme', roles: ['owner'] };
+const system: Principal = { kind: 'system', id: 's' };
+const bank = defineCloud({ name: 'bank', about: 'bank', ops: ['pay'], fields: { id: 'internal', note: 'public' } });
+
+interface Shop {
+  orders: Record<string, 'waiting' | 'paid'>;
+  hook: number;
+}
+
+function shop(opts: { retry: boolean; leak?: boolean }) {
+  const app = defineApp<Shop>({
+    name: 'shop',
+    tenant: 'acme',
+    init: () => ({ orders: {}, hook: 0 }),
+    policy: () => ({ allow: true, reason: 'ok' }),
+    personas: { owner },
+    clouds: [bank],
+    fields: { id: 'internal', email: 'pii', note: 'public' },
+    laws: [
+      defineLaw<Shop>({
+        id: 'all-paid',
+        statement: 'Once calm, every order is paid.',
+        when: 'settled',
+        check: (world) => Object.values(world.state.orders).every((status) => status === 'paid') || 'an order is still waiting',
+      }),
+    ],
+    actions: [
+      defineAction<Shop>({
+        name: 'order',
+        about: 'order',
+        run: (state, input: { id: string; email: string }) => {
+          state.orders[input.id] = 'waiting';
+          const note = opts.leak ? `for ${input.email}` : 'order';
+          return { state, outcome: 'ordered', effects: [{ cloud: 'bank', op: 'pay', key: input.id, input: { id: input.id, note }, reply: 'paid' }] };
+        },
+      }),
+      defineAction<Shop>({
+        name: 'paid',
+        about: 'paid',
+        run: (state, reply: { key: string; status: string }) => {
+          if (reply.status === 'ok') state.orders[reply.key] = 'paid';
+          return { state, outcome: reply.status };
+        },
+      }),
+      defineAction<Shop>({
+        name: 'retry',
+        about: 'retry',
+        run: (state) => ({
+          state,
+          outcome: 'retried',
+          effects: Object.entries(state.orders)
+            .filter(([, status]) => status === 'waiting')
+            .map(([id]) => ({ cloud: 'bank', op: 'pay', key: id, input: { id, note: 'retry' }, reply: 'paid' })),
+        }),
+      }),
+      defineAction<Shop>({ name: 'hook', about: 'hook', run: (state) => ({ state: { ...state, hook: state.hook + 1 }, outcome: 'hooked' }) }),
+    ],
+  });
+  return defineSim({
+    app,
+    fakes: {
+      bank: defineFake<{ paid: string[] }>({
+        init: () => ({ paid: [] }),
+        handle: (cloud, effect) => ({
+          cloud: { paid: [...new Set([...cloud.paid, effect.key])] },
+          result: 'done',
+          events: [{ action: 'hook', input: {}, as: { kind: 'webhook', id: 'bank', verified: true } }],
+        }),
+      }),
+    },
+    scenarios: (world) =>
+      Object.keys(world.state.orders).length < 3
+        ? [{ action: 'order', input: { id: `o${Object.keys(world.state.orders).length}`, email: 'alice@example.com' }, as: owner }]
+        : [],
+    settle: opts.retry ? () => [{ action: 'retry', as: system }] : undefined,
+  });
+}
+
+const options = { seeds: 60, steps: 12, faultRate: 0.4 };
+
+test('lost requests and lost replies are injected by the engine and break a naive app', () => {
+  const result = runSim(shop({ retry: false }), options);
+  assert.ok(result.failures.length > 0);
+  assert.equal(result.failures[0]!.law, 'all-paid');
+  assert.ok(result.faults.request_lost! > 0 && result.faults.reply_lost! > 0 && result.faults.reply_duplicated! > 0);
+  assert.ok(result.failures[0]!.trace.length > 0);
+});
+
+test('the same app with a retry job survives every run, and fake events are delivered', () => {
+  const result = runSim(shop({ retry: true }), options);
+  assert.deepEqual(result.failures, []);
+  assert.ok(result.lawEvals['all-paid']! >= options.seeds, 'settled laws are evaluated in every run');
+  assert.ok(result.actions.hook!.applied > 0);
+});
+
+test('same seed, same run: digests are reproducible', () => {
+  const a = runSim(shop({ retry: true }), options);
+  const b = runSim(shop({ retry: true }), options);
+  assert.deepEqual(Object.values(a.traces).map((t) => t.digests), Object.values(b.traces).map((t) => t.digests));
+});
+
+test('a sensitive value placed in a non-sensitive field of an effect is a leak', () => {
+  const result = runSim(shop({ retry: true, leak: true }), options);
+  assert.equal(result.failures[0]!.law, 'crux/no-leak');
+});
+
+test('a system that never becomes quiet fails the built-in settle law', () => {
+  const app = defineApp<{ n: number }>({
+    name: 'loop', tenant: 'acme', init: () => ({ n: 0 }), policy: () => ({ allow: true, reason: 'ok' }), personas: {}, clouds: [], laws: [],
+    actions: [defineAction<{ n: number }>({ name: 'tick', about: 'tick', run: (state) => ({ state: { n: state.n + 1 }, outcome: 'ticked' }) })],
+  });
+  const sim = defineSim({ app, fakes: {}, scenarios: () => [{ action: 'tick', as: system }], settle: () => [{ action: 'tick', as: system }] });
+  assert.equal(runSim(sim, { seeds: 1, steps: 3, faultRate: 0 }).failures[0]!.law, 'crux/settles');
+});

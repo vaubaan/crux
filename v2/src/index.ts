@@ -1,0 +1,8 @@
+/** Public API of Crux v2. */
+export * from './core/types.js';
+export { canonical, dispatch, guard, mask, policyMatrix, MASKED } from './core/kernel.js';
+export type { DispatchResult, PolicyMatrix } from './core/kernel.js';
+export { createRuntime, memoryStore } from './core/runtime.js';
+export type { Adapter, Runtime, RuntimeOptions, Store } from './core/runtime.js';
+export { defineFake, defineSim, runSim, seededRng, BUILTIN_LAWS } from './sim/engine.js';
+export type { Candidate, Failure, FakeDef, SimDef, SimEvent, SimOptions, SimResult } from './sim/engine.js';

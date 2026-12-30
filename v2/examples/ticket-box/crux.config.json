@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "sim": "src/sim.ts",
+  "simulation": { "seeds": 150, "steps": 24, "faultRate": 0.3 },
+  "mutation": { "seeds": 40, "budgetMs": 60000 },
+  "gates": { "minScore": 0.6, "minCoverage": 0.8 }
+}
