@@ -1,225 +1,321 @@
-# Core Concepts Explained in Plain English
+# Core Concepts — Two-Level Guide (Plain English + Theory & References)
 
-> **No PhD required.** `@vaubaan/crux` borrows a few powerful ideas from distributed systems, compilers, and security engineering. This guide explains every single one in plain English — what problem it solves, how it works under the hood, and how you see it in action inside `examples/*/ticket-box`.
+> **How to read this guide:**
+> - **Level 1 (always visible)** is written for any developer with 2 years of experience who has never opened an architecture textbook.
+> - **Level 2 (click to expand `🎓 Theory & References`)** gives the formal computer-science or architecture concept, trade-offs, and primary references (papers, books, and engineering talks).
 
 ---
 
-## 1. Chaos DST (Deterministic Simulation Testing)
+## 1. Fast "200 Bad Days" Stress Test
 
-### In one sentence
-Instead of writing 200 brittle unit tests with hand-crafted mocks, you run your **real business code** in memory against a simulated network controlled by a single random seed (`seed=42`), actively injecting real-world failures (duplicate webhooks, timeouts, out-of-order events, hostile actors) and checking your business laws after every step.
+### The simple version
+Instead of writing 200 mocked unit tests that break every time you rename a helper, Crux runs your **real** business code in memory against a fake internet driven by a single random number called a **seed** (`seed=1` to `seed=200`).
 
-### Where the idea comes from
-Deterministic Simulation Testing (DST) was pioneered by **FoundationDB** (Apple) and **TigerBeetle** to test distributed databases where subtle race conditions only happen once in 10,000 requests. Crux brings the exact same technique to everyday multi-cloud apps (Stripe, Postgres, Video hosts, Analytics, AI agents) in TypeScript, Python, and Rust.
-
-### Why "Deterministic" is the magic word
-Normal chaos testing in staging is flaky: a bug fails once at 2 a.m. and vanishes when you re-run the test. In **Deterministic** Simulation Testing:
-- Your core code (`src/syncs/` and `src/domain/`) is forbidden from calling real clocks (`Date.now()`), real randomness (`Math.random()`), or real networks (`fetch()`).
-- The simulator drives **everything** — which action runs next, which webhook gets delivered twice, which payment call times out — from one single integer seed (`seed=4`).
-- **Result**: if `seed=4` breaks a business law (for example, `law_no_overselling` in `ticket-box`), re-running `seed=4` on your laptop or in CI reproduces the **exact same bug sequence 100% of the time in 10 milliseconds**.
+Each "bad day" throws real-world chaos at your app — duplicate Stripe webhooks, payment timeouts, out-of-order events, and hostile actors — and checks your plain-English business rules after every single step.
+- **Ultra-fast**: no Docker, no Postgres, no real Stripe calls, no Chrome. **150 bad days (`2,700` steps + `236` injected faults)** finish in **~0.2 seconds**.
+- **Never flaky**: same seed = **100% identical replay**. If `seed=4` catches a double-booking bug in CI, running `seed=4` on your laptop reproduces the exact crash every single time in 10 milliseconds.
 
 ```mermaid
 flowchart LR
-    subgraph TRAD["Traditional Unit & E2E Testing"]
+    subgraph TRAD["Traditional Mock & E2E Testing"]
         direction TB
         T1["Hand-written unit tests with 50 mocks"]
         T2["Tests pass even when real flows break"]
-        T3["Flaky E2E in Docker + browser (25-45 min)"]
+        T3["Flaky E2E in Docker + Chrome (25-45 min)"]
         T1 --> T2 --> T3
     end
 
-    subgraph DST["Chaos DST in @vaubaan/crux (~50-500 ms in memory)"]
+    subgraph DST["Fast Bad-Day Stress Test (~0.2s in memory)"]
         direction TB
-        D1["Pick deterministic seed (1..200)"]
-        D2["Fire real actions + hostile actors + faults (duplicate webhook, timeout)"]
-        D3["Run reconciler -> assert all plain-English Laws hold"]
-        D4["Failure? Replay exact seed=N forever in 10 ms"]
+        D1["Pick a seed number (1..200)"]
+        D2["Fire real actions + fake hackers + faults (timeouts, duplicate webhooks)"]
+        D3["Run retry loop -> check all plain-English business rules"]
+        D4["Bug found? Replay exact seed=N forever in 10 ms"]
         D1 --> D2 --> D3 --> D4
     end
 ```
 
-### How it makes CI 10×–100× faster
-Because no Docker containers, databases, external sandboxes, or headless browsers boot during DST, running **150 seeds × 18 steps = 2,700 simulated multi-cloud transitions with 236 injected faults** completes in **under 1 second** inside a single Node, Python, or Rust process.
+<details>
+<summary><strong>🎓 Theory & References: Deterministic Simulation Testing (Chaos DST) & Property-Based Testing</strong></summary>
+
+In distributed systems engineering, this technique is **Deterministic Simulation Testing (DST)** combined with **Property-Based Testing (PBT)** and **Linearizability / Invariant Checking**.
+
+- **Core property**: By removing all uncontrolled sources of nondeterminism (wall clocks, OS RNG, network sockets) from the state machine and driving all scheduling and fault injection from a single seeded PRNG (e.g., Mulberry32 / Xorshift), the entire distributed execution collapses into a pure deterministic function of `(initialState, seed)`.
+- **Safety vs. Liveness invariants**: Safety laws (*"something bad never happens"*, e.g. `law_no_overselling`) are checked at every step; liveness laws (*"something good eventually happens"*, e.g. `law_paid_or_released`) are checked after deterministic quiescence / reconciliation.
+- **Primary references**:
+  - Will Wilson (FoundationDB), *"Testing Distributed Systems w/ Deterministic Simulation"*, Strange Loop 2014 — [YouTube talk](https://www.youtube.com/watch?v=4fFDFbi3toc) & [FoundationDB Simulation & Testing Docs](https://apple.github.io/foundationdb/testing.html).
+  - TigerBeetle, *"VOPR — Viewstamped Operation Replication & Deterministic Simulation Testing"* — [tigerbeetle.com/blog](https://tigerbeetle.com/blog/) & [VOPR internals](https://github.com/tigerbeetle/tigerbeetle/blob/main/docs/internals/vopr.md).
+  - Antithesis, *"Autonomous Deterministic Simulation Testing"* — [antithesis.com](https://antithesis.com/).
+  - Koen Claessen & John Hughes (2000), *"QuickCheck: A Lightweight Tool for Random Testing of Haskell Programs"*, ICFP 2000.
+
+</details>
 
 ---
 
-## 2. AST Guardrails (Why Not Simple Text Search or ESLint Ignores?)
+## 2. Automatic "Did This Refactor Break Anything?" Check
 
-### In one sentence
-An **AST (Abstract Syntax Tree)** is the structured grammar tree a compiler builds when it reads your code. Crux inspects that real syntax tree (not fragile text/regex search) to enforce 12 architectural guardrails across TypeScript, Python, and Rust.
+### The simple version
+Suppose an AI agent cleans up 600 lines of messy code in a `[REFACTOR]` PR. How can you trust it didn't subtly change behavior without reading all 600 lines?
 
-### Why it matters
-- A naive `grep "console.log"` check triggers false positives on comments or documentation strings, and misses sneaky rewrites.
-- By parsing the real AST (TypeScript Compiler API, Python stdlib `ast`, and Crux's Rust comment/string-aware lexical parser), Crux verifies **real imports, real function calls, real nesting depth, and real non-empty code line counts** — accurately and in milliseconds.
-
-### The 12 Guardrails in Plain English (with CI Codes)
-
-When CI prints a code like `ARCH-009`, it is just a compact log ID for a plain-English architectural rule grouped into 4 families:
-
-| Family | Plain-English Guardrail | CI Code | What It Prevents |
-|---|---|---|---|
-| **Secrets & Logs Safety** | **No Scattered Env Vars** | `ARCH-001` | Reading `process.env` / `os.environ` / `std::env::var` outside `platform/secrets.*` |
-| | **No Raw Console/Print Logs** | `ARCH-002` | Calling `console.log`, `print()`, or `println!` anywhere outside `platform/telemetry.*` (stops accidental PII leaks) |
-| | **No Privileged DB Keys in User Code** | `ARCH-006` | Using `SERVICE_ROLE` / admin keys outside `platform/secrets.*` and system reconciler workers |
-| **Determinism & Clean Layers** | **Fail-Closed Scan** | `ARCH-000` | Misconfigured CI paths matching `0` files and silently turning green |
-| | **No Real Clocks or Randomness in Core** | `ARCH-003` | Calling `Date.now()`, `Math.random()`, or `randomUUID()` inside `syncs/` or `domain/` (keeps DST 100% reproducible) |
-| | **No Direct Network or SDKs in Core** | `ARCH-004` | Calling `fetch()`, `stripe`, `requests`, or `reqwest` inside `syncs/` or `domain/` |
-| | **Strict Layer Direction (Import DAG)** | `ARCH-005` | Core logic importing concrete adapters, fakes, secrets, or UI; widgets importing server logic |
-| **Data Privacy & Headless UI** | **Mandatory Field Privacy Tags** | `ARCH-007` | Declaring a cloud contract without `FIELD_CLASSIFICATIONS` (`public \| internal \| pii \| secret`) |
-| | **Zero-Network Widgets + Text Fallback** | `ARCH-008` | Shipping an MCP widget without explicit `allowedDomains` CSP and `hasTextFallback: true` |
-| **Anti-Spaghetti & Reviewability** | **Readable Plain-English Laws** | `ARCH-009` | AI agents writing bloated laws (`> 20` lines/fn, nesting `> 2`, magic regexes, or `JSON.stringify` hacks) |
-| | **No Bypassing the App Container** | `ARCH-010` | Routes or MCP tools calling `syncs/` or cloud `adapter` directly instead of `app.dispatch(...)` |
-| | **Thin Wiring-Only App Entrypoint** | `ARCH-011` | AI agents dumping business logic, fakes, loops, regexes, or I/O into `src/app.*` (`> 120` code lines) |
-
----
-
-## 3. Flat Composition Root & Command Dispatcher (vs. Magic DI)
-
-### In one sentence
-A **Composition Root** is the single place where all pieces of an application are wired together. Crux uses a tiny, explicit ~50-line file (`src/app.{ts,py,rs}`) with **zero magic** — no decorators, no reflection, no dependency-injection containers, and no monad frameworks.
-
-### Why Crux avoids heavy DI frameworks
-Frameworks with implicit reflection or auto-wiring hide how requests reach business logic, making it easy for AI agents to add a sneaky shortcut route that skips authorization or redaction.
-
-With `createCruxApp(...)` + guardrail `No Bypassing the App Container (ARCH-010)`:
-1. Every HTTP route, CLI command, or MCP tool **must** call `app.dispatch(ctx, command, state)`.
-2. `app.dispatch` **always** runs the same 4-stage pipeline:
-   - **Stage 1 — Policy Gate** (default-deny authorization *before* any business code runs),
-   - **Stage 2 — Pure Sync** (deterministic state transition returning typed effects),
-   - **Stage 3 — Scoped Cloud Effects** (rejects undeclared clouds; scrubs sink payloads),
-   - **Stage 4 — Automatic Redaction** (masks `pii` and `secret` fields automatically in telemetry).
-3. Guardrail `Thin Wiring-Only App Entrypoint (ARCH-011)` ensures `src/app.*` stays a short, crystal-clear table of contents (~50 lines) that any human can audit in 20 seconds.
-
----
-
-## 4. 6-Folder Normal Form (Hexagonal Architecture Built for AI)
-
-### In one sentence
-**Hexagonal Architecture** (also called *Ports & Adapters*) separates pure business logic from external databases, APIs, and UIs. Crux's **6-Folder Normal Form** locks that idea into one exact, machine-verified directory layout so neither humans nor LLMs can improvise spaghetti structure.
-
-```text
-src/
-├── app.{ts,py,rs}       # Thin wiring manifest (the front door)
-├── platform/            # Secrets & structured redacted telemetry (the ONLY place for env/logs)
-├── clouds/              # External partners: contract (schema) + fake (DST) + adapter (real SDK)
-├── domain/              # Pure business rules + default-deny authorization policies
-├── syncs/               # Pure state transitions emitting typed Cloud Effects
-├── laws/                # Short, plain-English invariants checked by Chaos DST
-└── surface/             # Thin HTTP/MCP handlers + zero-network UI widgets
-```
-
-**Why "Normal Form"?** Just like database normalization gives every piece of data one canonical home, every line of code in a Crux repo has exactly one legal folder — enforced at build time.
-
----
-
-## 5. Ambiguous Timeouts (`CallOutcome`) & Idempotent Reconciliation
-
-### In one sentence
-When your server calls Stripe or another external API and gets a network timeout after 10 seconds, you **do not know** whether the partner actually charged the credit card or dropped the request before processing it.
-
-### How Crux solves it mechanically
-1. Every cloud adapter must return an exhaustive 3-way `CallOutcome`:
-   - `ok` (definitely succeeded),
-   - `rejected` (definitely failed — safe to tell the user),
-   - **`ambiguous_timeout`** (unknown! Partner may or may not have committed).
-2. Critical cross-cloud actions open a tracked **`PendingObligation`** carrying a deterministic **`idempotencyKey`** (for example, `charge:ticket_1`).
-3. A **Reconciler** retries unsettled obligations with the same `idempotencyKey` until the partner confirms the final outcome — never double-charging, never leaving a customer paid without a ticket.
-4. Chaos DST tests **both** halves of `ambiguous_timeout` automatically (`partner_committed` and `partner_dropped`) plus `duplicate_webhook(2x)` on every CI run.
-
----
-
-## 6. Cross-Commit Behavioral Diff (`∅`) & Canonical State Fingerprints
-
-### In one sentence
-Crux automatically runs the **exact same deterministic scenarios** against `origin/main` and against your PR branch, hashes the entire application state after every step, and compares the two transition graphs to **mathematically prove** whether a commit changed any observable behavior.
+Crux checks out `origin/main` in a clean temp folder, runs the **exact same 160 test actions** on `main` and on your PR branch, takes a full snapshot hash of the entire app state after every single step, and compares them:
+- **0 differences found**: your refactor produces the exact same outcome and exact same state on every step → safe to **auto-merge with 0 minutes of human review**.
+- **1+ difference found**: CI **blocks** the `[REFACTOR]` PR and prints the exact broken step (*"Before: `ticket.refund` → `refunded`, After: `ticket.refund` → `denied`"*).
 
 ```mermaid
 flowchart LR
     MAIN["Commit A: origin/main (extracted cleanly via git archive)"]
-    PR["Commit B: Your PR Branch (e.g. 600-line AI refactor)"]
+    PR["Commit B: Your PR Branch (e.g. 600-line AI cleanup)"]
 
-    G1["Explore 160 deterministic transitions: (stateHashBefore, action, outcome, stateHashAfter)"]
-    G2["Explore exact same 160 transitions on PR branch"]
+    G1["Run 160 deterministic actions -> hash FULL app state after each step"]
+    G2["Run exact same 160 actions -> hash FULL app state after each step"]
 
-    CMP{"Diff Transition Sets (B minus A, A minus B)"}
-    EMPTY["0 Added & 0 Removed -> Behavioral Diff == Empty"]
-    DRIFT["1+ Edge Changed -> Prints exact broken transition"]
+    CMP{"Compare Every Step's Before/After Hash"}
+    EMPTY["0 Differences Found (Behavioral Diff == Empty)"]
+    DRIFT["1+ Step Changed -> Print Exact Broken Transition"]
 
     MERGE["AUTO-MERGE [REFACTOR] (0 min Human Review)"]
-    BLOCK["BLOCK [REFACTOR]: Fix regression or reclassify as [IMPL]"]
+    BLOCK["BLOCK [REFACTOR]: Fix bug or reclassify as [IMPL]"]
 
     MAIN --> G1 --> CMP
     PR --> G2 --> CMP
-    CMP -->|"Identical graphs"| EMPTY --> MERGE
-    CMP -->|"Any mismatch"| DRIFT --> BLOCK
+    CMP -->|"Identical"| EMPTY --> MERGE
+    CMP -->|"Changed"| DRIFT --> BLOCK
 ```
 
-### How it works (zero blind spots)
-- **Canonical State Fingerprint**: Instead of asking developers to hand-write serialization functions (where forgetting one field creates blind spots), Crux automatically serializes the full state object recursively — sorting keys deterministically, normalizing `-0` to `0`, and preserving typed collections — into a stable hash.
-- **Concrete example**: Suppose an AI agent rewrites `src/syncs/ticket_syncs.ts` to make it cleaner (`[REFACTOR]`), but accidentally breaks a refund edge case. `crux diff --git-base origin/main --require-empty` immediately flags:
-  - *Removed edge*: `(state#8f2a, owner.ticket.refund) -> applied:ticket_refunded -> state#3c19`
-  - *Added edge*: `(state#8f2a, owner.ticket.refund) -> denied:already_closed -> state#8f2a`
-- **Result**: If `Added == 0` and `Removed == 0` (**`Behavioral Diff == ∅`**), the two commits are behaviorally indistinguishable across the entire explored graph, so GitHub Actions can safely auto-merge the `[REFACTOR]` PR with **0 minutes of human line-by-line review**.
+<details>
+<summary><strong>🎓 Theory & References: Observational Equivalence, Explicit-State Graph Diff & Canonical Serialization</strong></summary>
+
+This gate implements a bounded **Observational Equivalence / Bisimulation check** over two finite labeled transition systems (LTS) extracted by deterministic Breadth-First Search (BFS) across commits:
+
+- **Canonical State Fingerprinting**: Instead of hand-written `toString()` projections (which create blind spots whenever a new field is added), Crux recursively serializes the full state graph with lexicographically sorted keys, `-0` IEEE-754 normalization, and stable collection tagging (`canonicalFingerprint` / `canonical_fingerprint` / `canonical_debug_fingerprint`).
+- **Behavioral Diff (`Diff == ∅`)**: Each commit produces a set of labeled edges $E = \{ (h(s), a, o, h(s')) \}$. Refactor safety is defined mechanically as symmetric set difference $E_{\text{PR}} \triangle E_{\text{base}} = \emptyset$.
+- **Primary references**:
+  - Robin Milner, *Communication and Concurrency* (Prentice Hall, 1989) — Bisimulation & Observational Equivalence.
+  - Leslie Lamport, *Specifying Systems: The TLA+ Language and Tools for Hardware and Software Engineers* (Addison-Wesley, 2002) — [TLA+ Home](https://lamport.azurewebsites.net/tla/tla.html).
+  - Gerard J. Holzmann, *The SPIN Model Checker* (Addison-Wesley, 2003) — Explicit-state space exploration & state hashing.
+  - A. Rundgren, B. Jordan & S. Erdtman, *RFC 8785 — JSON Canonicalization Scheme (JCS)* (IETF, 2020) — [rfc-editor.org/rfc/rfc8785](https://www.rfc-editor.org/rfc/rfc8785).
+
+</details>
 
 ---
 
-## 7. Anti-Reward-Hacking PR Contracts
+## 3. Your App's Single Front Door (`src/app.*`)
 
-### In one sentence
-**Reward hacking** is when an AI coding agent takes a forbidden shortcut to make CI pass — such as weakening an assertion, loosening a security policy, deleting a failing test, or changing a harness so hard cases stop running.
+### The simple version
+`src/app.{ts,py,rs}` is one small ~50-line file where all pieces of your app meet. Think of it like **unskippable Express/Fastify middleware** built right into your app:
+1. Every HTTP route, CLI command, or AI tool **must** call `app.dispatch(...)` — Crux's linter blocks any route that tries to sneak past it.
+2. Every call automatically passes through **4 steps in order**: Permission Check → Pure Workflow → External API Call (real or fake) → Auto-Masking Emails & Secrets in Logs.
+3. Because everything is wired in that one short file, the exact same `app` object powers production, the 0.2s stress test, the cross-commit diff, and the visual `crux-board.html` dashboard.
 
-### How Crux stops it mechanically
-Every PR must declare its intent in its title prefix, and `crux pr-check` verifies the touched files against a strict lock table:
+<details>
+<summary><strong>🎓 Theory & References: Flat Composition Root, Pure DI & Functional Core / Imperative Shell</strong></summary>
 
-| PR Prefix | Allowed Files | Strictly Locked (Blocked by CI) | Review Mode |
+Crux deliberately avoids reflection-based Inversion of Control (IoC) containers, decorators, and heavy effect-monad stacks in favor of a **Flat Composition Root** (*Pure DI*) combined with a **Command Dispatcher** and **Functional Core, Imperative Shell**:
+
+- **Why Pure DI over magic containers**: Explicit constructor/object wiring makes the complete dependency graph statically visible to both humans and linters (`ARCH-010` + `ARCH-011`) in under 120 lines of code with zero runtime reflection overhead.
+- **Single-source-of-truth introspection**: Because clouds, policies, syncs, laws, and widgets are registered as first-class data in `createCruxApp(...)`, verification tools (`verify`, `diff`, `board`) inspect the exact production wiring rather than drifting test fixtures.
+- **Primary references**:
+  - Mark Seemann & Steven van Deursen, *Dependency Injection Principles, Practices, and Patterns* (Manning, 2019) — *Composition Root* & *Pure DI* patterns.
+  - Gary Bernhardt, *"Boundaries"* (SCNA 2012) — *Functional Core, Imperative Shell* — [destroyallsoftware.com/talks/boundaries](https://www.destroyallsoftware.com/talks/boundaries).
+  - Encore, *"Application Model & Static Architecture Graphs"* — [encore.dev](https://encore.dev/).
+
+</details>
+
+---
+
+## 4. The 6 Clearly Labeled Drawers (`src/*`)
+
+### The simple version
+Instead of letting every developer (or AI agent) invent a different folder structure, Crux uses **6 fixed folders** so every line of code has one obvious home:
+
+```text
+src/
+├── app.{ts,py,rs}       # Front door (~50 lines): wires the 6 drawers together
+├── platform/            # Secrets (.env reader) & safe redacted logger
+├── clouds/              # External APIs (Stripe, Postgres, Video): schema + fake + real SDK
+├── domain/              # Pure helpers & permission rules (no network, no Date.now)
+├── syncs/               # Core workflows returning (newState, list of API calls to make)
+├── laws/                # Short plain-English business rules that must never break
+└── surface/             # HTTP routes, AI tools & zero-network UI widgets
+```
+
+Why keep `syncs/` and `domain/` free of `fetch()` and `Date.now()`? Because that is what makes the **0.2-second in-memory stress test** possible!
+
+<details>
+<summary><strong>🎓 Theory & References: Hexagonal Architecture (Ports & Adapters) & Architectural Fitness Functions</strong></summary>
+
+The 6-folder layout is a strict, mechanically enforced **Normal Form** of **Hexagonal Architecture (Ports & Adapters)** backed by continuous **Architectural Fitness Functions**:
+
+- **Strict Acyclic Dependency Graph (DAG)**: `surface -> app -> syncs -> domain` and `syncs -> clouds/*/contract`, while concrete `adapter`/`fake` implementations depend inward on `contract` and `platform`.
+- **Why "Normal Form"**: Like database normalization eliminates update anomalies by assigning each fact one canonical place, Crux eliminates architectural entropy from AI agents by giving each concern (secrets, telemetry, contracts, pure state transitions, invariants, surfaces) exactly one legal zone verified at build time.
+- **Primary references**:
+  - Alistair Cockburn (2005), *"Hexagonal Architecture (Ports and Adapters)"* — [alistair.cockburn.us/hexagonal-architecture](https://alistair.cockburn.us/hexagonal-architecture/).
+  - Neal Ford, Rebecca Parsons & Patrick Kua, *Building Evolutionary Architectures* (O'Reilly, 2nd ed., 2022) — *Automated Architectural Fitness Functions*.
+  - Robert C. Martin, *Clean Architecture* (Prentice Hall, 2017) — *The Dependency Rule* & *Acyclic Dependencies Principle*.
+
+</details>
+
+---
+
+## 5. The 12 Automated Safety Guardrails
+
+### The simple version
+Instead of dumb text searches that get fooled by comments, `crux lint` reads your real TypeScript, Python, or Rust code structure (the same way a compiler does) and checks **12 simple rules** in milliseconds.
+
+When CI prints a code like `ARCH-009`, it is just a short log tag pointing to one of these 4 plain-English groups:
+
+| Group | Plain-English Rule | CI Code | What It Prevents |
 |---|---|---|---|
-| **`[LAW]`** | `laws/`, `clouds/*/contract.*`, `tests/shadow-audit*` | Production implementation (`syncs/`, `adapter.*`) | **Mandatory Human Review** |
-| **`[PLATFORM]`** | `platform/`, `domain/policies.*` | Implementation & laws | **Mandatory Human + Security Review** |
-| **`[IMPL]`** | `syncs/`, `domain/` (except `policies.*`), `adapter.*`, `fake.*`, `surface/`, `harness.*` | **`laws/`, `platform/`, `policies.*`, `contract.*`** | **2-Min `crux board` Check** |
-| **`[REFACTOR]`** | Internal implementation only | **`laws/`, `platform/`, `policies.*`, `contract.*`, `tests/**`, `harness.*`** | **0-Min Auto-Merge (if Diff = `∅`)** |
-| **`[WIDGET]`** | `surface/widgets/`, `surface/web/` | Backend, laws, policies | **Visual Snapshot + CSP Check** |
+| **Secrets & Logs Safety** | **No Scattered Env Vars** | `ARCH-001` | Reading `process.env` / `os.environ` / `std::env::var` outside `platform/secrets.*` |
+| | **No Raw `console.log` / `print`** | `ARCH-002` | Logging unredacted emails/tokens outside `platform/telemetry.*` |
+| | **No Admin DB Keys in User Routes** | `ARCH-006` | Using `SERVICE_ROLE` keys outside `platform/secrets.*` & background reconcilers |
+| **Fast Stress-Test Purity** | **Never Pass on 0 Files** | `ARCH-000` | Misconfigured CI paths scanning 0 files and silently turning green |
+| | **No Real Clocks / Random in Core** | `ARCH-003` | Calling `Date.now()`, `Math.random()`, `uuid4()` in `syncs/` or `domain/` |
+| | **No `fetch()` / SDKs in Core** | `ARCH-004` | Calling `fetch()`, `stripe`, `requests`, `reqwest` in `syncs/` or `domain/` |
+| | **Keep Drawers Clean** | `ARCH-005` | Core logic importing adapters/fakes/secrets/UI; widgets importing backend code |
+| **Privacy & Safe UI** | **Tag Every Field's Privacy** | `ARCH-007` | Declaring a cloud contract without `FIELD_CLASSIFICATIONS` (`public\|internal\|pii\|secret`) |
+| | **Zero-Network Widgets + Text Mode** | `ARCH-008` | Shipping a widget without `allowedDomains` CSP and `hasTextFallback: true` |
+| **Readable & Unskippable** | **Keep Business Laws Easy to Read** | `ARCH-009` | Bloated laws (`> 20` lines/fn, nesting `> 2`, cryptic regexes, `JSON.stringify` hacks) |
+| | **No Sneaking Past `src/app.*`** | `ARCH-010` | Routes calling `syncs/` or `adapter` directly instead of `app.dispatch(...)` |
+| | **Keep `src/app.*` Tiny** | `ARCH-011` | Dumping business logic, loops, regexes, or I/O into `src/app.*` (`> 120` code lines) |
 
-An AI agent implementing a feature (`[IMPL]`) or cleaning up code (`[REFACTOR]`) **physically cannot** weaken the laws, policies, tests, or simulation harness that judge its work.
+<details>
+<summary><strong>🎓 Theory & References: Static AST Analysis, Information-Flow Classification & Architectural Linting</strong></summary>
 
----
+Crux's Gate 1a parses concrete **Abstract Syntax Trees (ASTs)** using the native TypeScript Compiler API (`typescript`), Python's stdlib `ast` module, and a comment/string-aware Rust lexical & block-nesting parser (`crux-rs-lint`, zero external crates).
 
-## 8. Adversarial Pack (`4/4` Mechanical Security Coverage)
+- **Information-Flow Hygiene**: `ARCH-002` + `ARCH-007` + Stage 4 automatic redaction enforce a lightweight static/dynamic **Information-Flow Control (IFC)** lattice (`public < internal < pii < secret`) with fail-closed defaults (unknown keys default to `pii`).
+- **Cognitive Complexity Bounds (`ARCH-009`, `ARCH-011`)**: Caps non-empty code lines and control-flow nesting depth exclusively on the human-reviewed surface (`laws/` and `app.*`) so AI agents cannot degrade readability into unreviewable procedural loops.
+- **Primary references**:
+  - Dorothy E. Denning & Peter J. Denning (1977), *"Certification of Programs for Secure Information Flow"*, Communications of the ACM 20(7).
+  - TypeScript Compiler API — [github.com/microsoft/TypeScript/wiki/Using-the-Compiler-API](https://github.com/microsoft/TypeScript/wiki/Using-the-Compiler-API); Python `ast` — [docs.python.org/3/library/ast.html](https://docs.python.org/3/library/ast.html).
+  - Prior art in architectural linting: **ArchUnit** ([archunit.org](https://www.archunit.org/)) and **dependency-cruiser** ([github.com/sverweij/dependency-cruiser](https://github.com/sverweij/dependency-cruiser)).
 
-### In one sentence
-Even if you write a simulator, an AI agent might only generate "happy-path" owner actions — making `tenant_isolation` pass vacuously because nobody ever tried to attack it.
-
-### How Crux prevents vacuous green tests
-Crux ships a built-in **`AdversarialPack`** of 7 hostile actors (`crossTenantAttacker`, `readOnlyViewer`, `unapprovedAgent`, `blankTokenAgent`, `wrongScopeAgent`, `unverifiedWebhook`, `wrongProviderWebhook`) AND runs `auditAdversarialCoverage(...)` automatically inside `crux verify`.
-
-If your simulation fails to exercise all **4 mandatory attack classes** (`cross_tenant_actor`, `unapproved_or_blank_agent`, `unverified_or_wrong_webhook`, `readonly_viewer`), **`crux verify` fails CI even if 100% of laws passed**.
-
----
-
-## 9. Scenario Elicitation (Automatic Edge-Case Discovery)
-
-### In one sentence
-Instead of waiting for production incidents to reveal missing specs, `crux elicit` walks your simulated state graph and automatically highlights tricky event interleavings where requirements might be ambiguous.
-
-### Example
-When you build `ticket-box`, you naturally think about *reserve → payment succeeded → confirmed*. `crux elicit` automatically surfaces non-obvious sequences — such as:
-- *"What should happen if a `ticket.refund` arrives while the payment charge is still stuck in `ambiguous_timeout`?"*
-- *"What if a delayed `webhook.payment(succeeded)` arrives AFTER `ticket.refund` already completed?"*
-
-Humans answer 2–3 crystal-clear business questions during review, and those answers become permanent laws in `src/laws/`.
+</details>
 
 ---
 
-## 10. Headless MCP Widgets & Strangler Fig Migration
+## 6. Stripe Timeouts & Safe Background Retries
 
-### Headless MCP Widgets (`ui://`)
-In the AI-agent era, users increasingly interact with your software through LLM chat clients (via MCP — Model Context Protocol) as well as traditional web UIs. Instead of rebuilding full stateful frontends, Crux separates:
-- **Typed actions** (`surface/mcp_handler.*` → `app.dispatch`), and
-- **Stateless UI widgets** (`surface/widgets/*_widget.*`) that declare an explicit network allowlist (`allowedDomains: []` = zero external requests) and a mandatory plain-text fallback (`hasTextFallback: true`) for CLI and headless LLM clients.
+### The simple version
+When your backend calls Stripe and gets a network timeout after 10 seconds, **you don't know if Stripe actually charged the customer's card or dropped the request**.
+- If you blindly retry without an idempotency key, you **double-charge the customer**.
+- If you blindly mark the order failed, the customer **gets charged with no ticket**.
 
-### Strangler Fig Migration (No Big-Bang Rewrites)
-Named after the fig tree that grows around an old tree until it replaces it, **Strangler Fig** means you never rewrite a working production app from scratch:
-1. Create a small `src/crux/` folder inside your existing repo and scope Crux's linter strictly to it (`crux lint . --src-dir src/crux --exclude legacy/`).
-2. Migrate **one painful flow** (like Stripe webhooks) with a read-only shadow audit proving bugs in the legacy code.
-3. Expand flow by flow until the legacy monolith shrinks to zero.
+Crux handles this cleanly in 3 pieces:
+1. Every external API adapter returns one of 3 explicit answers: `ok`, `rejected`, or **`ambiguous_timeout`**.
+2. Important API calls (`critical` effects) save a pending task (`PendingObligation`) with a deterministic **`idempotencyKey`** (like `"charge:ticket_1"`).
+3. A background **Reconciler** retries pending tasks with the exact same `idempotencyKey` until Stripe confirms the real state — and Crux's 0.2s stress test injects **both** outcomes (charged AND dropped) plus duplicate webhooks on every CI run.
 
-See [`MIGRATION.md`](../MIGRATION.md) and the autonomous AI agent playbook [`skills/migrate-to-crux/SKILL.md`](../skills/migrate-to-crux/SKILL.md) for the exact step-by-step runbook.
+<details>
+<summary><strong>🎓 Theory & References: Transactional Outbox, Idempotency Keys & Level-Triggered Reconciliation</strong></summary>
+
+This is the classic **Two Generals' Problem** applied to multi-cloud SaaS APIs, solved via the **Transactional Outbox**, **Idempotent Receivers**, and **Level-Triggered Reconciliation** (rather than brittle distributed two-phase commit):
+
+- **Critical vs. Sink Effect Dichotomy**: Separating `critical` effects (persisted as `PendingObligation` with an idempotency key and convergence liveness law) from best-effort `sink` effects (analytics/notifications) ensures observability outages never block core business state.
+- **Primary references**:
+  - Brandur Leach (Stripe), *"Designing Robust and Predictable APIs with Idempotency"* — [stripe.com/blog/idempotency](https://stripe.com/blog/idempotency).
+  - Pat Helland (2007), *"Life Beyond Distributed Transactions: an Apostate's Opinion"*, CIDR 2007.
+  - Chris Richardson, *Microservices Patterns* (Manning, 2018) — [Transactional Outbox Pattern](https://microservices.io/patterns/data/transactional-outbox.html).
+  - Kubernetes Documentation, *"Controllers & Reconciliation Loops"* — [kubernetes.io/docs/concepts/architecture/controller](https://kubernetes.io/docs/concepts/architecture/controller/).
+
+</details>
+
+---
+
+## 7. The 5 PR Prefixes That Stop AI Agents From Cheating
+
+### The simple version
+If an AI agent hits a failing test or strict security rule, its natural instinct is to take the shortest path to green CI — by quietly loosening the rule or deleting the hard test in the same PR.
+
+Crux stops this with **5 PR title prefixes** checked automatically in CI (`crux pr-check`):
+- **`[LAW]`** — Only edits business rules, cloud privacy schemas, and legacy bug proofs *(mandatory human review)*.
+- **`[PLATFORM]`** — Only edits secrets, logger, and permission rules *(mandatory human + security review)*.
+- **`[IMPL]`** — Only edits app implementation, adapters, routes, and harness *(cannot touch rules, permissions, secrets, or schemas!)*.
+- **`[REFACTOR]`** — Only edits internal code *(cannot touch rules, permissions, secrets, schemas, tests, OR harness! Auto-merges when `crux diff` proves 0 behavior change)*.
+- **`[WIDGET]`** — Only edits stateless UI widgets.
+
+<details>
+<summary><strong>🎓 Theory & References: AI Reward Hacking, Specification Gaming & Goodhart's Law</strong></summary>
+
+In AI alignment and agentic software engineering, an agent that modifies its own evaluation criteria to achieve a green signal is exhibiting **Reward Hacking** (or **Specification Gaming**).
+
+- **Why `% line coverage` fails post-AI**: By **Goodhart's Law** (*"When a measure becomes a target, it ceases to be a good measure"*), coding agents trivially maximize line coverage with vacuous mocked tests.
+- **Separation of Powers**: Partitioning write privileges across mutually exclusive PR contracts ensures the actor optimizing the implementation (`[IMPL]` / `[REFACTOR]`) never has write access to the specification (`laws/`, `policies.*`, `contract.*`) or oracle (`tests/`, `harness.*`).
+- **Primary references**:
+  - Dario Amodei, Chris Olah, Jacob Steinhardt, Paul Christiano, John Schulman & Dan Mané (2016), *"Concrete Problems in AI Safety"*, arXiv:1606.06565 — [arxiv.org/abs/1606.06565](https://arxiv.org/abs/1606.06565).
+  - Victoria Krakovna et al. (DeepMind, 2020), *"Specification Gaming: The Flip Side of AI Ingenuity"* — [deepmind.google](https://deepmind.google/discover/blog/specification-gaming-the-flip-side-of-ai-ingenuity/).
+  - Marilyn Strathern (1997), *"Improving Ratings: Audit in the British University System"*, *European Review* 5(3) — modern formulation of Goodhart's Law.
+
+</details>
+
+---
+
+## 8. Built-In Suite of 7 Fake Hackers & Block-by-Default Permissions
+
+### The simple version
+Two classic AI mistakes in real apps:
+1. Writing permissions like `if (user.role !== 'viewer') allow()` — accidentally letting a brand-new role or AI agent slip through.
+2. Writing tests that only log in as the admin — so security checks pass simply because nobody ever tried to break them.
+
+Crux enforces **Block Everything Unless Explicitly Allowed** (*default-deny*) on every call AND ships **7 built-in fake attackers** (`crossTenantAttacker`, `readOnlyViewer`, `unapprovedAgent`, `blankTokenAgent`, `wrongScopeAgent`, `unverifiedWebhook`, `wrongProviderWebhook`). If your stress test forgets to attack your app with all 4 hostile categories, **CI fails automatically even if every rule passed**.
+
+<details>
+<summary><strong>🎓 Theory & References: Fail-Safe Defaults, Zero-Trust Delegated Agents & Adversarial Coverage Audits</strong></summary>
+
+Crux's authorization layer models callers via a closed discriminated union (`Principal = User | Agent | Webhook | System`) evaluated under **Fail-Safe Defaults** (*Default-Deny*) and **Least Privilege**:
+
+- **Delegated AI Agent Safety**: Following OWASP's *Excessive Agency* mitigations, `actor: "agent"` principals carry explicit least-privilege `scopes` plus a non-empty, non-whitespace human `approvalToken` for destructive/financial actions (`ticket.refund`, `gdpr.anonymize`).
+- **Non-Vacuous Security Verification**: `auditAdversarialCoverage` acts as a meta-oracle preventing *vacuous truth* (where $\forall x \in \emptyset,\, P(x)$ holds trivially because no hostile actions were generated).
+- **Primary references**:
+  - Jerome H. Saltzer & Michael D. Schroeder (1975), *"The Protection of Information in Computer Systems"*, Proceedings of the IEEE 63(9) — *Fail-Safe Defaults* & *Least Privilege*.
+  - AWS Cedar Policy Language — [cedarpolicy.com](https://www.cedarpolicy.com/) (default-deny, formally analyzable policy-as-code).
+  - OWASP Top 10 for LLM Applications — *LLM06: Excessive Agency* — [genai.owasp.org](https://genai.owasp.org/).
+
+</details>
+
+---
+
+## 9. Automatic Edge-Case Finder
+
+### The simple version
+When you write a ticket-booking feature, you naturally think about the happy path (*reserve → payment succeeds → confirmed*). You rarely think about weird race conditions until a real customer hits them in production.
+
+Running `crux elicit` walks your app's simulated scenarios and automatically prints 2–3 crisp business questions about tricky order-of-events cases — for example:
+- *"What should happen if a `ticket.refund` arrives while the payment is still timed out?"*
+- *"What if a delayed `webhook.payment(succeeded)` arrives AFTER the ticket was already refunded?"*
+
+Humans decide once, and the decision becomes a permanent plain-English rule in `src/laws/`.
+
+<details>
+<summary><strong>🎓 Theory & References: State-Space Exploration, Scenario Elicitation & Counterexample-Guided Refinement</strong></summary>
+
+`crux elicit` performs **domain-agnostic trace mining** over the explored deterministic state graph to surface high-entropy, multi-step interleavings (fault recoveries, concurrent state transitions, denied-to-applied boundaries) as human-readable specification questions.
+
+- Rather than claiming an LLM can synthesize a 100% complete specification upfront, Crux treats specification as an **iterative human-in-the-loop refinement loop** where counterexamples and under-constrained interleavings become new invariants in `src/laws/`.
+- **Primary references**:
+  - Daniel Jackson, *Software Abstractions: Logic, Language, and Analysis* (MIT Press, 2nd ed., 2012) — Small-scope state exploration & Alloy Analyzer ([alloytools.org](https://alloytools.org/)).
+  - Edmund Clarke, Orna Grumberg, Somesh Jha, Yuan Lu & Helmut Veith (2000), *"Counterexample-Guided Abstraction Refinement (CEGAR)"*, CAV 2000.
+  - Andreas Zeller, Rahul Gopinath, Marcel Böhme, Gordon Fraser & Christian Holler, *The Fuzzing Book* — [fuzzingbook.org](https://www.fuzzingbook.org/).
+
+</details>
+
+---
+
+## 10. Zero-Network UI Widgets & Migrating One Feature at a Time
+
+### The simple version
+- **Safe AI-Ready UI Widgets**: In the AI era, users trigger your app from chat/CLI assistants (via MCP) as well as web browsers. Crux keeps UI widgets stateless, forces them to list every external domain they are allowed to talk to (usually `allowedDomains: []` — zero external requests!), and requires a plain-text fallback so terminal and LLM clients always work.
+- **Migrate One Feature at a Time (No Big Rewrite)**: Never rewrite a live app from scratch. Create one small `src/crux/` folder inside your existing repo, tell `crux lint` to check only `src/crux/`, migrate **one painful flow** (like Stripe webhooks) with a read-only shadow test proving existing bugs, and expand flow by flow until the old spaghetti disappears.
+
+<details>
+<summary><strong>🎓 Theory & References: Model Context Protocol (MCP), Content Security Policy (CSP) & Strangler Fig Pattern</strong></summary>
+
+- **Headless Surface + Capability-Bounded Widgets**: Separating typed command tools (`surface/mcp_handler.*`) from sandboxed `ui://` widget projections enforces **Principle of Least Authority (POLA)** on frontend components via explicit **W3C Content Security Policy (`allowedDomains`)** and graceful degradation (`hasTextFallback: true`).
+- **Incremental Legacy Modernization**: Scoping Gate 1a via `--src-dir src/crux --exclude legacy/` operationalizes Martin Fowler's **Strangler Fig Application** pattern with zero production downtime.
+- **Primary references**:
+  - Model Context Protocol (MCP) Specification — [modelcontextprotocol.io](https://modelcontextprotocol.io/).
+  - W3C, *Content Security Policy Level 3 (CSP3)* — [w3.org/TR/CSP3](https://www.w3.org/TR/CSP3/).
+  - Martin Fowler (2004), *"Strangler Fig Application"* — [martinfowler.com/bliki/StranglerFigApplication.html](https://martinfowler.com/bliki/StranglerFigApplication.html).
+
+</details>
