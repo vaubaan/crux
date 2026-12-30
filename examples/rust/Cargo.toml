@@ -1,0 +1,17 @@
+[package]
+name = "ticket_box"
+version = "3.0.0"
+edition = "2021"
+license = "MIT"
+description = "Canonical Crux v3.0 ticket-box reference skeleton in Rust (6-folder Normal Form, ARCH-000..011, Chaos DST, Behavioral Diff)."
+
+[dependencies]
+crux_rs = { path = "../../rust/crux_rs" }
+
+[lib]
+name = "ticket_box"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ticket_box"
+path = "src/main.rs"

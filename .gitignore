@@ -1,0 +1,11 @@
+node_modules/
+dist/
+target/
+**/target/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.tsbuildinfo
+.DS_Store
+crux-board*.html
+tmp-*
