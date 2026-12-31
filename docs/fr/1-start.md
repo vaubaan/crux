@@ -49,7 +49,7 @@ npx crux check
 
 ```text
   ok   loads          6 actions, 10 laws, 2 clouds
-  ok   laws           150 runs, 6057 steps, 306 injected faults, no law broken
+  ok   laws           150 runs, 6064 steps, 299 injected faults, no law broken
   ok   pure           no clock, randomness, network, timer or console use
   ok   deterministic  replaying a seed gives the same run
   ok   not-vacuous    every law was evaluated and every action succeeded at least once
@@ -72,8 +72,8 @@ Crux a cassé le code 76 fois. 57 fois, une loi l'a remarqué. 15 fois, le compo
 [c48616d7] src/actions/payment.ts:62
     [{ event: 'refund_started', ticketId: ticket.id }]
   If the list becomes empty:
-    run 1, step 14: agent:bot-ok refund t1 -> refund_started
-    instead of: agent:bot-ok refund t1 -> refund_started
+    run 1, step 18: user:olivia refund t4 -> refund_started
+    instead of: user:olivia refund t4 -> refund_started
     logs.1: {"event":"refund_started","ticketId":... became absent
   No law objects. Add a law, or accept it in crux.config.json ("accept").
 ```
@@ -144,10 +144,10 @@ Ouvrez `crux-out/report.html` après l'un d'eux. C'est la page qu'un relecteur l
 Supprimez la tâche de relance : dans `src/sim.ts`, remplacez la ligne `settle` par `settle: () => []`. Lancez `npx crux check` :
 
 ```text
-  FAIL laws           105 of 150 runs broke a law. First: [nothing-left-hanging] ticket t3 is still pending (seed 1, step 6)
+  FAIL laws           116 of 150 runs broke a law. First: [nothing-left-hanging] ticket t2 is still pending (seed 1, step 27)
 ```
 
-Le moteur a perdu une réponse de paiement, rien n'a relancé, et un billet est resté en attente pour toujours. C'est un incident de production trouvé en quelques secondes, sans réseau.
+Le moteur a fait répondre une erreur au fournisseur de paiement, rien n'a relancé, et un billet est resté en attente pour toujours. C'est un incident de production trouvé en quelques secondes, sans réseau.
 
 ## Et ensuite
 

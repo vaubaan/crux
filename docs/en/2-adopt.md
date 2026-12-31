@@ -58,7 +58,7 @@ Give the agent the laws and this instruction: *make `npx crux check` green witho
 
 Three things usually surface during this step:
 
-1. **Lost replies.** The engine drops answers from providers. Code without a retry path fails the settled laws at once.
+1. **Lost and failed replies.** The engine drops answers from providers and makes them answer errors. Code without a retry path fails the settled laws at once.
 2. **Hidden inputs.** A `Date.now()` or an environment read is reported with file and line. Replace it with `ctx.now`, or pass the value in the action input.
 3. **Questions.** `npx crux questions` lists behavior no law covers. Bring those to the person who wrote the laws.
 

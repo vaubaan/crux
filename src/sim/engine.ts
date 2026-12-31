@@ -31,8 +31,11 @@ export interface SimEvent {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export interface FakeDef<C = any> {
   readonly init: () => C;
-  /** Pure reducer: applies one effect to the fake cloud. */
-  readonly handle: (cloud: C, effect: Effect) => { cloud: C; result?: Json; events?: readonly SimEvent[] };
+  /**
+   * Pure reducer: applies one effect to the fake cloud. Return `error` to answer as a provider
+   * that failed: the reply action receives status "error" with this text as its result.
+   */
+  readonly handle: (cloud: C, effect: Effect) => { cloud: C; result?: Json; error?: string; events?: readonly SimEvent[] };
 }
 
 export interface Candidate {
@@ -221,14 +224,18 @@ function runSeed<S>(sim: SimDef<S>, seed: number, opts: SimOptions, out: SimResu
     let fault = 'none';
     if (faulty && rng() < opts.faultRate) {
       const r = rng();
-      fault = r < 1 / 3 ? 'request_lost' : r < 2 / 3 ? 'reply_lost' : 'reply_duplicated';
+      fault = r < 1 / 4 ? 'request_lost' : r < 2 / 4 ? 'reply_lost' : r < 3 / 4 ? 'reply_duplicated' : 'provider_error';
       bump(fault);
     }
     let result: Json = null;
-    if (fault !== 'request_lost') {
+    // A provider error: the provider refused the request, as an adapter that throws in production.
+    let failed: string | undefined = fault === 'provider_error' ? 'simulated provider error' : undefined;
+    if (fault !== 'request_lost' && fault !== 'provider_error') {
       const handled = fake.handle(clouds[effect.cloud], effect);
       clouds[effect.cloud] = handled.cloud;
       result = handled.result ?? null;
+      // null comes from Python (None) or Rust (no error): it means none.
+      if (handled.error !== undefined && handled.error !== null) failed = String(handled.error);
       for (const event of handled.events ?? []) {
         const message: Message = {
           action: event.action,
@@ -248,9 +255,9 @@ function runSeed<S>(sim: SimDef<S>, seed: number, opts: SimOptions, out: SimResu
     const timedOut = fault === 'request_lost' || fault === 'reply_lost';
     const reply: Message = {
       action: effect.reply,
-      input: { key: effect.key, status: timedOut ? 'timeout' : 'ok', result: timedOut ? null : result },
+      input: { key: effect.key, status: timedOut ? 'timeout' : failed !== undefined ? 'error' : 'ok', result: timedOut ? null : failed ?? result },
       who: REPLY_PRINCIPAL,
-      label: `reply ${effect.cloud}.${effect.op}${timedOut ? ' (timeout)' : ''}`,
+      label: `reply ${effect.cloud}.${effect.op}${timedOut ? ' (timeout)' : failed !== undefined ? ' (error)' : ''}`,
     };
     inflight.push(reply);
     if (fault === 'reply_duplicated') inflight.push(reply);

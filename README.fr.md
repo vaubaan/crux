@@ -20,7 +20,7 @@ npx crux check
 
 ```text
   ok   loads          6 actions, 10 laws, 2 clouds
-  ok   laws           150 runs, 6057 steps, 306 injected faults, no law broken
+  ok   laws           150 runs, 6064 steps, 299 injected faults, no law broken
   ok   pure           no clock, randomness, network, timer or console use
   ok   deterministic  replaying a seed gives the same run
   ok   not-vacuous    every law was evaluated and every action succeeded at least once

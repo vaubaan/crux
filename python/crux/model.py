@@ -75,6 +75,10 @@ class App:
 
 @dataclass(frozen=True)
 class Fake:
+    """An in-memory model of a provider. `handle(cloud, effect)` returns
+    {"cloud": ..., "result": ..., "events": [...]}; add "error": "why" to answer as a
+    provider that failed: the reply action then receives status "error"."""
+
     init: Callable[[], Any]
     handle: Callable[[Any, Mapping[str, Any]], Mapping[str, Any]]
 

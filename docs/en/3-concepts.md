@@ -51,7 +51,8 @@ An application is a set of actions. Every action goes through the same four stag
 <summary>Details</summary>
 
 - A run is a seed, a number of steps, and a fault rate. At each step the engine either delivers a message that is in flight or picks one of your scenarios.
-- **Your code never implements faults.** The engine loses requests and replies, duplicates replies and events, and delivers in any order.
+- **Your code never implements faults.** The engine loses requests and replies, makes providers answer errors (status `error`, as an adapter that throws in production), duplicates replies and events, and delivers in any order. Faults hit the random steps only: while the system settles, every delivery succeeds.
+- **A fake may fail on purpose.** It returns `error: 'why'` instead of a result, and the reply action receives status `error` with that text. Model a provider that is down for some key, and the path where your code gives up is reached in every run, not by luck.
 - **"Settled" is decided by the engine**: nothing in flight, and the state no longer changes after running your `settle` jobs. A system that never becomes quiet fails the built-in law `crux/settles`.
 - `always` laws run after every step. `settled` laws run each time the system settles and at the end of every run.
 - Built-in laws: `crux/no-crash`, `crux/no-leak` (a sensitive value in a log or in a non-sensitive field of an effect), `crux/settles`, `crux/pure`.

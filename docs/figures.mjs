@@ -210,7 +210,7 @@ function simulation(t) {
   body += `<path d="M${x1} ${y + r.h + 2} V${by} H${x0} V${y + r.h + 8}" fill="none" stroke="${SOFT}" stroke-width="1.6" marker-end="url(#tip)"/>`;
   body += note((x0 + x1) / 2, by - 8, t.back, x1 - x0 - 20, { anchor: 'middle', size: 12 }).svg;
   const fy = by + 26;
-  const fw = (W - 64 - 3 * 14) / 4;
+  const fw = (W - 64 - (t.faults.length - 1) * 14) / t.faults.length;
   const faults = t.faults.map((f, i) => card({ x: 32 + i * (fw + 14), y: fy + 18, w: fw, title: f[0], body: f[1], tone: 'blocked' }));
   const rf = row(faults);
   body += note(32, fy + 6, t.faultsTitle, W - 64, { weight: 650, color: INK }).svg + rf.svg;
@@ -394,6 +394,7 @@ const TEXT = {
         ['Request lost', 'The provider never saw it. You get a timeout.'],
         ['Reply lost', 'The provider did it. You get a timeout anyway.'],
         ['Reply duplicated', 'The same answer arrives twice.'],
+        ['Provider error', 'The provider refuses. You get an error.'],
         ['Replies reordered', 'Answers arrive in any order, mixed with new requests.'],
       ],
       lawsTitle: 'When laws are checked',
@@ -522,6 +523,7 @@ const TEXT = {
         ['Requête perdue', "Le fournisseur ne l'a jamais vue. Vous recevez un timeout."],
         ['Réponse perdue', "Le fournisseur l'a exécutée. Vous recevez quand même un timeout."],
         ['Réponse dupliquée', 'La même réponse arrive deux fois.'],
+        ['Erreur du fournisseur', 'Le fournisseur refuse. Vous recevez une erreur.'],
         ['Réponses désordonnées', "Les réponses arrivent dans n'importe quel ordre, mêlées à de nouvelles requêtes."],
       ],
       lawsTitle: 'Quand les lois sont vérifiées',

@@ -87,7 +87,7 @@ test('lost requests and lost replies are injected by the engine and break a naiv
   const result = runSim(shop({ retry: false }), options);
   assert.ok(result.failures.length > 0);
   assert.equal(result.failures[0]!.law, 'all-paid');
-  assert.ok(result.faults.request_lost! > 0 && result.faults.reply_lost! > 0 && result.faults.reply_duplicated! > 0);
+  assert.ok(result.faults.request_lost! > 0 && result.faults.reply_lost! > 0 && result.faults.reply_duplicated! > 0 && result.faults.provider_error! > 0);
   assert.ok(result.failures[0]!.trace.length > 0);
 });
 
@@ -120,6 +120,52 @@ test('laws see the state before the last step, and every command dispatched so f
   assert.deepEqual(result.failures, []);
   assert.equal(runs, options.seeds, 'history starts empty in every run');
   for (const kind of ['user:order', 'system:paid', 'webhook:hook', 'system:retry']) assert.ok(seen.has(kind), `${kind} is in the history`);
+});
+
+// A provider that is down for good: the fake answers an error on purpose, so the give-up path
+// after three failures is reached in every run, not by luck.
+test('a fake can fail on purpose, and the reply action receives status "error"', () => {
+  interface Job { tries: number; outcome: string }
+  const app = defineApp<Job>({
+    name: 'job',
+    tenant: 'acme',
+    init: () => ({ tries: 0, outcome: 'none' }),
+    policy: () => ({ allow: true, reason: 'ok' }),
+    personas: { owner },
+    clouds: [bank],
+    laws: [],
+    actions: [
+      defineAction<Job>({
+        name: 'start',
+        about: 'start',
+        run: (state) => ({ state: { tries: 1, outcome: 'started' }, outcome: 'started', effects: [{ cloud: 'bank', op: 'pay', key: 'k1', input: { id: 'k1' }, reply: 'answered' }] }),
+      }),
+      defineAction<Job>({
+        name: 'answered',
+        about: 'answered',
+        run: (state, reply: { status: string; result: string }) => {
+          if (reply.status === 'ok') return { state: { ...state, outcome: 'done' }, outcome: 'done' };
+          if (state.tries >= 3) return { state: { ...state, outcome: 'gave_up' }, outcome: 'gave_up', output: reply.result };
+          return { state: { ...state, tries: state.tries + 1 }, outcome: reply.status, effects: [{ cloud: 'bank', op: 'pay', key: `k${state.tries + 1}`, input: { id: 'k' }, reply: 'answered' }] };
+        },
+      }),
+    ],
+  });
+  const outcomes = new Set<string>();
+  const results = new Set<string>();
+  const sim = defineSim({
+    app: { ...app, laws: [defineLaw<Job>({ id: 'watch', statement: 'watch', when: 'always', check: (world) => {
+      if (world.last) outcomes.add(world.last.outcome);
+      if (world.last?.outcome === 'gave_up') results.add(String(world.last.output));
+      return true;
+    } })] },
+    fakes: { bank: defineFake<{ calls: number }>({ init: () => ({ calls: 0 }), handle: (cloud) => ({ cloud: { calls: cloud.calls + 1 }, error: 'bank is down' }) }) },
+    scenarios: (world) => (world.state.outcome === 'none' ? [{ action: 'start', as: owner }] : []),
+  });
+  const result = runSim(sim, { seeds: 20, steps: 8, faultRate: 0 });
+  assert.deepEqual(result.failures, []);
+  assert.ok(outcomes.has('error') && outcomes.has('gave_up'), [...outcomes].join(', '));
+  assert.deepEqual([...results], ['bank is down'], "the fake's text is the result of the reply");
 });
 
 test('same seed, same run: digests are reproducible', () => {

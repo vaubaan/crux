@@ -131,7 +131,7 @@ export function remoteSubject(transport: Transport, description: Description, ex
     fakes[cloud.name] = {
       init: () => clone(description.fakes[cloud.name] ?? null),
       handle: (state, effect) => {
-        const out = call<{ cloud: unknown; result?: Json; events?: SimEvent[] }>({ op: 'fake', cloud: cloud.name, state, effect });
+        const out = call<{ cloud: unknown; result?: Json; error?: string; events?: SimEvent[] }>({ op: 'fake', cloud: cloud.name, state, effect });
         if (!out || !('cloud' in out)) throw new RemoteError(`fake "${cloud.name}" must return its new state as "cloud"`);
         return out;
       },

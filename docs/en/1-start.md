@@ -49,7 +49,7 @@ npx crux check
 
 ```text
   ok   loads          6 actions, 10 laws, 2 clouds
-  ok   laws           150 runs, 6057 steps, 306 injected faults, no law broken
+  ok   laws           150 runs, 6064 steps, 299 injected faults, no law broken
   ok   pure           no clock, randomness, network, timer or console use
   ok   deterministic  replaying a seed gives the same run
   ok   not-vacuous    every law was evaluated and every action succeeded at least once
@@ -72,8 +72,8 @@ Crux broke the code 76 times. 57 times a law noticed. 15 times the behavior chan
 [c48616d7] src/actions/payment.ts:62
     [{ event: 'refund_started', ticketId: ticket.id }]
   If the list becomes empty:
-    run 1, step 14: agent:bot-ok refund t1 -> refund_started
-    instead of: agent:bot-ok refund t1 -> refund_started
+    run 1, step 18: user:olivia refund t4 -> refund_started
+    instead of: user:olivia refund t4 -> refund_started
     logs.1: {"event":"refund_started","ticketId":... became absent
   No law objects. Add a law, or accept it in crux.config.json ("accept").
 ```
@@ -144,10 +144,10 @@ Open `crux-out/report.html` after any of them (add `--lang fr` for French). It i
 Delete the retry job: in `src/sim.ts`, replace the `settle` line with `settle: () => []`. Run `npx crux check`:
 
 ```text
-  FAIL laws           105 of 150 runs broke a law. First: [nothing-left-hanging] ticket t3 is still pending (seed 1, step 6)
+  FAIL laws           116 of 150 runs broke a law. First: [nothing-left-hanging] ticket t2 is still pending (seed 1, step 27)
 ```
 
-The engine lost a payment reply, nothing retried, and a ticket stayed pending forever. That is a production incident found in a few seconds without a network.
+The engine made the payment provider answer an error, nothing retried, and a ticket stayed pending forever. That is a production incident found in a few seconds without a network.
 
 ## Where next
 

@@ -5,7 +5,10 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from crux.host import _world  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+from crux import define_fake  # noqa: E402
+from crux.host import _world, handle  # noqa: E402
 
 
 def _step(action):
@@ -21,6 +24,14 @@ class HostTest(unittest.TestCase):
         first = _world({"state": {"n": 0}, "clouds": {}, "logs": [], "now": 0})
         self.assertIsNone(first.prev)
         self.assertEqual(list(first.history), [])
+
+    def test_a_fake_can_answer_as_a_provider_that_failed(self):
+        fake = define_fake(init=lambda: {"calls": 0}, handle=lambda cloud, effect: {"cloud": {"calls": cloud["calls"] + 1}, "error": "bank is down"})
+        sim = SimpleNamespace(app=None, fakes={"bank": fake})
+        effect = {"cloud": "bank", "op": "pay", "key": "k", "input": {}}
+        out = handle(sim, {"op": "fake", "cloud": "bank", "state": {"calls": 0}, "effect": effect})
+        self.assertEqual(out["error"], "bank is down")
+        self.assertEqual(out["cloud"], {"calls": 1})
 
 
 if __name__ == "__main__":

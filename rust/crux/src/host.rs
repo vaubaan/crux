@@ -102,7 +102,7 @@ fn answer<S: Serialize + DeserializeOwned>(sim: &Sim<S>, mut request: Value) -> 
                 return Err(format!("CruxError: no fake for cloud {name}"));
             };
             let reply = (fake.handle)(take("state"), &effect).map_err(|error| format!("CruxError: {error}"))?;
-            Ok(json!({ "cloud": reply.cloud, "result": reply.result, "events": reply.events }))
+            Ok(json!({ "cloud": reply.cloud, "result": reply.result, "error": reply.error, "events": reply.events }))
         }
         "scenarios" => Ok(json!((sim.scenarios)(&world(take("world"))?))),
         "settle" => Ok(json!((sim.settle)(&world(take("world"))?))),
@@ -181,9 +181,43 @@ pub fn panic_message() -> u64 {
 mod tests {
     use super::*;
 
-    #[derive(Deserialize)]
+    #[derive(Serialize, Deserialize)]
     struct Count {
         n: u64,
+    }
+
+    #[derive(Default, Serialize, Deserialize)]
+    struct Down {
+        calls: u64,
+    }
+
+    fn down(cloud: Down, _effect: &Effect) -> FakeReply<Down> {
+        FakeReply::new(Down { calls: cloud.calls + 1 }).error("bank is down")
+    }
+
+    #[test]
+    fn a_fake_can_answer_as_a_provider_that_failed() {
+        let sim = Sim {
+            app: App {
+                name: "pay",
+                tenant: "t",
+                init: || Count { n: 0 },
+                actions: vec![],
+                policy: |_, _, _| allow("ok"),
+                personas: vec![],
+                open: vec![],
+                clouds: vec![Cloud { name: "bank", about: "bank", ops: vec!["pay"], fields: vec![] }],
+                fields: vec![],
+                laws: vec![],
+            },
+            fakes: vec![("bank", Fake::new(Down::default, down))],
+            scenarios: |_| vec![],
+            settle: |_| vec![],
+        };
+        let effect = json!({ "cloud": "bank", "op": "pay", "key": "k", "input": {} });
+        let out = answer(&sim, json!({ "op": "fake", "cloud": "bank", "state": { "calls": 0 }, "effect": effect })).unwrap();
+        assert_eq!(out["error"], "bank is down");
+        assert_eq!(out["cloud"]["calls"], 1);
     }
 
     #[test]

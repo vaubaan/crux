@@ -85,7 +85,7 @@ defineApp<S>({ name, tenant, init, actions, policy, personas, open?, clouds, fie
 defineAction<S>({ name, about, run: (state, input, ctx) => ({ state, outcome, effects?, log?, output? }) })
 defineCloud({ name, about, ops, fields })          // fields: public | internal | pii | secret
 defineLaw<S>({ id, statement, when: 'always' | 'settled', check: (world) => true | 'why not' })
-defineFake<C>({ init, handle: (cloud, effect) => ({ cloud, result?, events? }) })
+defineFake<C>({ init, handle: (cloud, effect) => ({ cloud, result?, error?, events? }) })
 defineSim({ app, fakes, scenarios: (world) => Candidate[], settle?: (world) => Candidate[] })
 createRuntime(app, { adapters, store, log?, now?, timeoutMs?, timeouts? })   // production: { dispatch(command), query(command), recover() }; dispatch → { outcome, denied, output?, replies? }
 // Store<S>: { transact(step) } where step(saved | undefined) returns { save?, value }, and saved is { state, outbox, seq }
@@ -112,7 +112,7 @@ define_app(name=, tenant=, init=, actions=, policy=, personas=, open=, clouds=, 
 @action("ticket.reserve", "Reserve a seat")      # def reserve(state, input, ctx): return step(state, "reserved", effects=[...], output=...)
 define_cloud(name=, about=, ops=, fields=)
 @law("no-overselling", "We never hold more seats than the venue has.")   # def check(world): return True or "why not"
-define_fake(init=, handle=)                      # handle(cloud, effect) -> {"cloud": ..., "result": ..., "events": [...]}
+define_fake(init=, handle=)                      # handle(cloud, effect) -> {"cloud": ..., "result": ..., "error": ..., "events": [...]}
 define_sim(app=, fakes=, scenarios=, settle=)    # the sim module exposes it as `sim`
 create_runtime(app, adapters, store=None, log=None, now=None)   # production: .dispatch(command), .query(command), .recover()
 ```
@@ -130,7 +130,7 @@ Action { name, about, run }        // fn run(state: S, input: Value, ctx: &Ctx) 
 Step::new(state, "reserved").effects(vec![...]).output(json!({ ... }))
 Effect::new("payments", "charge", key, json!({ ... })).reply("payment.settled")
 Law { id, statement, when: When::Always | When::Settled, check }   // fn(&World<S>) -> Result<(), String>
-Fake::new(init, handle)            // a typed model of the provider
+Fake::new(init, handle)            // a typed model of the provider; FakeReply::new(cloud).result(...) or .error("why")
 Sim { app, fakes, scenarios, settle }
 crux::export!(crate::sim::sim);    // once, in src/lib.rs
 create_runtime(app, adapters, store, now)   // production: .dispatch(command), .query(command), .recover()

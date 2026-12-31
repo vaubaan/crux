@@ -303,15 +303,22 @@ impl Candidate {
 pub struct FakeReply<C> {
     pub cloud: C,
     pub result: Value,
+    /// Set to answer as a provider that failed: the reply action receives status "error".
+    pub error: Option<String>,
     pub events: Vec<Candidate>,
 }
 
 impl<C> FakeReply<C> {
     pub fn new(cloud: C) -> Self {
-        FakeReply { cloud, result: Value::Null, events: Vec::new() }
+        FakeReply { cloud, result: Value::Null, error: None, events: Vec::new() }
     }
     pub fn result(mut self, result: Value) -> Self {
         self.result = result;
+        self
+    }
+    /// Answers as a provider that failed, with this text as the result of the reply.
+    pub fn error(mut self, message: &str) -> Self {
+        self.error = Some(message.to_string());
         self
     }
 }
@@ -332,7 +339,7 @@ impl Fake {
                 let typed: C = serde_json::from_value(state).map_err(|error| format!("fake state does not match its type: {error}"))?;
                 let reply = handle(typed, effect);
                 let cloud = serde_json::to_value(reply.cloud).map_err(|error| error.to_string())?;
-                Ok(FakeReply { cloud, result: reply.result, events: reply.events })
+                Ok(FakeReply { cloud, result: reply.result, error: reply.error, events: reply.events })
             }),
         }
     }

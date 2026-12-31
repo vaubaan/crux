@@ -58,7 +58,7 @@ Donnez à l'agent les lois et cette consigne : *rends `npx crux check` vert sans
 
 Trois choses remontent généralement pendant cette étape :
 
-1. **Les réponses perdues.** Le moteur fait disparaître des réponses de fournisseurs. Un code sans chemin de relance viole aussitôt les lois `settled`.
+1. **Les réponses perdues ou en erreur.** Le moteur fait disparaître des réponses de fournisseurs et leur fait répondre des erreurs. Un code sans chemin de relance viole aussitôt les lois `settled`.
 2. **Les entrées cachées.** Un `Date.now()` ou une lecture d'environnement est signalé avec fichier et ligne. Remplacez-le par `ctx.now`, ou passez la valeur dans l'entrée de l'action.
 3. **Les questions.** `npx crux questions` liste les comportements qu'aucune loi ne couvre. Apportez-les à la personne qui a écrit les lois.
 

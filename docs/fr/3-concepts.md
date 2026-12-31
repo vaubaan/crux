@@ -51,7 +51,8 @@ Une application est un ensemble d'actions. Chaque action traverse les mêmes qua
 <summary>Détails</summary>
 
 - Une exécution, c'est une graine, un nombre d'étapes et un taux de pannes. À chaque étape, le moteur livre un message en vol ou choisit l'un de vos scénarios.
-- **Votre code n'implémente jamais les pannes.** Le moteur perd des requêtes et des réponses, duplique des réponses et des événements, et livre dans n'importe quel ordre.
+- **Votre code n'implémente jamais les pannes.** Le moteur perd des requêtes et des réponses, fait répondre des erreurs aux fournisseurs (statut `error`, comme un adapter qui lève une exception en production), duplique des réponses et des événements, et livre dans n'importe quel ordre. Les pannes ne touchent que les étapes aléatoires : pendant que le système se calme, chaque livraison réussit.
+- **Un faux peut échouer exprès.** Il renvoie `error: 'pourquoi'` au lieu d'un résultat, et l'action de réponse reçoit le statut `error` avec ce texte. Modélisez un fournisseur en panne pour une clé donnée : le chemin où votre code abandonne est atteint à chaque exécution, pas par chance.
 - **Le « calme » est décidé par le moteur** : plus rien en vol, et l'état ne change plus après vos tâches `settle`. Un système qui ne se calme jamais viole la loi intégrée `crux/settles`.
 - Les lois `always` s'exécutent après chaque étape. Les lois `settled` s'exécutent chaque fois que le système se calme et à la fin de chaque exécution.
 - Lois intégrées : `crux/no-crash`, `crux/no-leak` (une valeur sensible dans un log ou dans un champ non sensible d'un effet), `crux/settles`, `crux/pure`.
