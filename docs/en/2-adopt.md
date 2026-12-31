@@ -115,6 +115,7 @@ This is a sketch for PostgreSQL, not code the test suite runs. What the runtime 
 
 - **One store holds one state**: one tenant, one order, one drop. A runtime is cheap, so create one per request, bound to the key you are working on.
 - **Nothing is lost in a crash.** An effect is saved with the state that decided it, and removed in the same transaction that applies its reply. `recover()` delivers again whatever a dead process left behind: call it when a process starts, and on a schedule if your processes are short-lived functions.
+- **Finding what is pending.** With one store per key, `recover()` only sees its own key. A scheduled task needs the list of keys that still have effects waiting, and that is a question for your database, not for the store interface: `select id from crux_state where jsonb_array_length(saved->'outbox') > 0`, with a partial index on the same condition. Run `recover()` on a runtime for each key it returns.
 - **Delivery is at least once.** After a crash an adapter may be called twice with the same effect: use `effect.key` as the idempotency key of the provider.
 - **`ctx.seq` continues** from the saved counter, in any process.
 - **Several processes may write**, provided the store's transaction is exclusive (`for update` above). The adapter call happens outside any transaction, so a slow provider does not hold a lock.

@@ -115,6 +115,7 @@ C'est une esquisse pour PostgreSQL, pas du code exécuté par la suite de tests.
 
 - **Un stockage porte un seul état** : un client, une commande, un drop. Un runtime ne coûte rien : créez-en un par requête, lié à la clé sur laquelle vous travaillez.
 - **Rien ne se perd lors d'un crash.** Un effet est enregistré avec l'état qui l'a décidé, et retiré dans la même transaction que celle qui applique sa réponse. `recover()` livre à nouveau ce qu'un processus mort a laissé : appelez-le au démarrage d'un processus, et périodiquement si vos processus sont des fonctions de courte durée.
+- **Trouver ce qui est en attente.** Avec un stockage par clé, `recover()` ne voit que sa propre clé. Une tâche planifiée a besoin de la liste des clés qui ont encore des effets en attente, et c'est une question pour votre base, pas pour l'interface du stockage : `select id from crux_state where jsonb_array_length(saved->'outbox') > 0`, avec un index partiel sur la même condition. Lancez `recover()` sur un runtime pour chaque clé renvoyée.
 - **La livraison est « au moins une fois ».** Après un crash, un adapter peut être appelé deux fois avec le même effet : utilisez `effect.key` comme clé d'idempotence auprès du fournisseur.
 - **`ctx.seq` continue** à partir du compteur enregistré, dans n'importe quel processus.
 - **Plusieurs processus peuvent écrire**, à condition que la transaction du stockage soit exclusive (`for update` ci-dessus). L'appel à l'adapter a lieu hors de toute transaction : un fournisseur lent ne tient donc aucun verrou.
