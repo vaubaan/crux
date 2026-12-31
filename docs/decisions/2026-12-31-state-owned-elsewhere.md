@@ -1,7 +1,7 @@
 # State owned elsewhere: outside parts, environment changes, store seeding
 
-Status: proposed, revised after fwd.timeslots' review, waiting for the operator's validation
-(point 1056). No code yet.
+Status: proposed, revised after fwd.timeslots' review, agreed by fwd.timeslots, waiting for the
+operator's validation (point 1056). No code yet.
 Origin: fwd.timeslots beta feedback on Crux 0.2.0, items 3 and 4 (step 13 of the plan).
 
 ## The problem
@@ -114,16 +114,20 @@ await checkStore(sim, (seed) => storeFor(seed), {
 });
 ```
 
-- `checkStore` awaits `prepare` before each write, then writes the state through
-  `store.transact` and reads it back as today. The comparison still covers the **whole** state,
-  outside parts included: the store projects them from the other flows' tables, and reading them
-  back wrong is exactly the kind of bug this check exists to find.
-- **Outside the store's transaction.** `prepare` runs before `transact`, so its writes are
-  committed when the store loads. For one test writer that is the same as seeding inside the
-  transaction, before the load. Crux cannot open the adopter's SQL transaction: `Store.transact`
-  is a production interface and its `step` is synchronous. If a fixture really must share the
-  transaction, the test's `makeStore` can wrap the real store and apply, inside its own
-  transaction, what `prepare` queued. The docs will show both.
+**The contract of `prepare`.** Crux guarantees both, and the docs will state them:
+
+1. `state` is the post-step state that the next `transact` writes, exactly that value.
+2. Each `prepare` is awaited before that `transact`, and `checkStore` makes no other write in
+   between.
+
+- Then `checkStore` writes the state through `store.transact` and reads it back as today. The
+  comparison still covers the **whole** state, outside parts included: the store projects them
+  from the other flows' tables, and reading them back wrong is exactly the kind of bug this check
+  exists to find.
+- `prepare` runs outside the store's transaction, and its writes are committed when the store
+  loads. That is enough: fwd.timeslots needed its seed hook in the store only to see the state
+  about to be saved, and to have the pipeline row exist before the lock. Both conditions above
+  give that. They will drop the `seed` option from their production store.
 - Without `prepare`, an app with outside parts makes `checkStore` report one issue per run
   ("outside parts need prepare"), instead of failing later with a confusing difference.
 - **Ids that are global keys.** Unchanged contract: `makeStore(seed)` must give an empty store.
@@ -170,9 +174,8 @@ as its own step.
 ### (d)1 Staging rows
 
 Answered in section 3: one `prepare` hook with the whole state and the changed outside parts,
-in place of `seedOutside`. One open point for them: why must the seed run inside the store's
-transaction? If it is only about the load seeing the rows, `prepare` before `transact` is
-enough. If not, the wrapper pattern covers it.
+in place of `seedOutside`. fwd.timeslots confirmed that it does not need to run inside the
+store's transaction, given the two conditions of its contract.
 
 ### (d)2 Removing a member breaks laws written for a world where members never leave
 
@@ -228,6 +231,10 @@ removes. A writes it into the kernel for good, and blurs the three checks that m
 worth having. The documentation will say that `outside` is a migration tool, and that a part
 leaves it the day the app owns a copy.
 
+**fwd.timeslots agrees with B.** Once access migrates, `members` leaves `outside`. Its changes
+then come from a fake `access` cloud, applied by a reply-only `access.sync` action. Their
+revocation delay (their point P1046) becomes a law about that action.
+
 ### (d)4 Valid generated values
 
 - **Values come from the sim, not from Crux.** The engine draws among the candidates the sim
@@ -238,6 +245,13 @@ leaves it the day the app owns a copy.
   pick (section 2).
 - The docs will show this pattern. A change whose value the store refuses then shows up in
   `checkStore` as an issue at that step, with the seed.
+
+## Agreed by fwd.timeslots
+
+They agree with every recommendation: `prepare` (with its contract), no exemption for the old
+laws, the ratchets judged on what exists on both sides, B, and values chosen by the sim. They
+will rewrite `runs-are-permanent` and `uploader-is-known` to check membership at the step that
+records the run or the upload.
 
 ## Relation to World.prev and World.history
 
@@ -271,4 +285,4 @@ leaves it the day the app owns a copy.
    constructor with defaults first?
 4. (c) Judge the coverage and score ratchets on what exists on both sides, as recommended: with
    step 13, or as its own step? It changes `crux pr` for every adopter.
-5. (d)3 Option A (writers) or B (transitional, recommended)?
+5. (d)3 Option A (writers) or B (transitional, recommended, agreed by fwd.timeslots)?
