@@ -66,7 +66,8 @@ export interface Evidence {
     firstDifference?: { seed: number; step: number; base: string; head: string };
   };
   readonly diffCoverage: { lines: number; covered: number; uncovered: { file: string; line: number }[] };
-  readonly score: { head: number | null; base: number | null };
+  /** `lost`: mutants caught on the base, at code still there, that the head no longer catches. */
+  readonly score: { head: number | null; base: number | null; lost: NewQuestion[] };
   readonly coverage: {
     head: number | null;
     base: number | null;
@@ -207,6 +208,14 @@ export function lineMapFromDiff(diff: string): (line: number) => number | undefi
 }
 
 /** Statements that ran on the base and, at the same place in the head, no longer run. */
+/** Mutants that exist on both sides, caught on the base, and no longer caught on the head. */
+function lostCatches(baseReport: RunnerReport, headReport: RunnerReport): NewQuestion[] {
+  const caught = new Set((baseReport.mutation?.mutants ?? []).filter((m) => m.status === 'killed').map((m) => m.fingerprint));
+  return (headReport.mutation?.mutants ?? [])
+    .filter((m) => caught.has(m.fingerprint) && (m.status === 'survived' || m.status === 'unreached'))
+    .map(({ fingerprint, file, line, op, before, change }) => ({ fingerprint, file, line, op, before, change }));
+}
+
 function lostStatements(projectDir: string, base: string, files: ChangedFile[], baseReport: RunnerReport, headReport: RunnerReport): Location[] {
   const lost: Location[] = [];
   const status = new Map(files.map((file) => [file.path, file.status]));
@@ -357,28 +366,33 @@ export function runPr(opts: { projectDir: string; base: string; mutation?: boole
     reasons.push({ en: `Gate "${gate.id}" failed: ${gate.detail}`, fr: `La porte « ${gate.id} » échoue : ${gate.detail}` });
   }
 
-  // Ratchets: a change may not quietly make the evidence weaker than it was.
-  // Weakening it by editing the simulation is blocked; otherwise a human decides.
+  // Ratchets: a change may not quietly make the evidence weaker than it was, on the code that
+  // exists on both sides. Code deleted with its mutants and statements weakens nothing: the
+  // ratios stay in the evidence, for information. Weakening by editing the simulation is
+  // blocked; otherwise a human decides.
   const touchesSim = files.some((file) => file.zone === 'sim');
-  let weaker = false;
-  if (base && head.score !== null && base.score !== null && head.score < base.score - 1e-9) {
-    weaker = true;
+  const lost = base && head.report.ok ? lostStatements(projectDir, mergeBase, files, base.report, head.report) : [];
+  const uncaught = base && head.report.ok ? lostCatches(base.report, head.report) : [];
+  const weaker = lost.length > 0 || uncaught.length > 0;
+  if (uncaught.length > 0) {
+    const where = uncaught.slice(0, 3).map((m) => `${m.file}:${m.line}`).join(', ') + (uncaught.length > 3 ? ', ...' : '');
     reasons.push({
-      en: `The constraint score dropped from ${pct(base.score)} to ${pct(head.score)}: laws catch less than before.`,
-      fr: `Le score de contrainte baisse de ${pct(base.score)} à ${pct(head.score)} : les lois détectent moins qu'avant.`,
+      en: `${uncaught.length} mutant(s) the laws caught on the base are no longer caught: ${where}.`,
+      fr: `${uncaught.length} mutant(s) détecté(s) par les lois sur la base ne le sont plus : ${where}.`,
     });
   }
-  if (base && head.coverage !== null && base.coverage !== null && head.coverage < base.coverage - 0.005) {
-    weaker = true;
+  const ratioDropped =
+    (base && head.score !== null && base.score !== null && head.score < base.score - 1e-9) ||
+    (base && head.coverage !== null && base.coverage !== null && head.coverage < base.coverage - 0.005);
+  if (ratioDropped && !weaker && base) {
     reasons.push({
-      en: `Simulation coverage dropped from ${pct(base.coverage)} to ${pct(head.coverage)}.`,
-      fr: `La couverture de simulation baisse de ${pct(base.coverage)} à ${pct(head.coverage)}.`,
+      en: `The score went from ${pct(base.score)} to ${pct(head.score)} and coverage from ${pct(base.coverage)} to ${pct(head.coverage)}, with nothing lost on the code both sides share: deleted code weakens nothing.`,
+      fr: `Le score passe de ${pct(base.score)} à ${pct(head.score)} et la couverture de ${pct(base.coverage)} à ${pct(head.coverage)}, sans rien perdre sur le code commun aux deux côtés : du code supprimé n'affaiblit rien.`,
     });
   }
   // New actions must be added to the simulation, and they share its step budget with the old
-  // ones: the drop is then a cost a human weighs, not a way to hide weaker evidence.
+  // ones: the loss is then a cost a human weighs, not a way to hide weaker evidence.
   const added = (head.report.matrix?.actions ?? []).filter((action) => base?.report.matrix && !base.report.matrix.actions.includes(action));
-  const lost = base && head.report.ok ? lostStatements(projectDir, mergeBase, files, base.report, head.report) : [];
   if (weaker && touchesSim && added.length === 0) {
     blocked = true;
     reasons.push({
@@ -436,7 +450,7 @@ export function runPr(opts: { projectDir: string; base: string; mutation?: boole
   say(count('spec'), 'changed file(s) define laws, permissions, contracts or wiring (spec zone): a human decides.', 'fichier(s) modifié(s) définissent lois, permissions, contrats ou câblage (zone spec) : un humain décide.');
   say(count('unknown'), 'changed file(s) belong to no zone: a human decides, or classify them in crux.config.json.', "fichier(s) modifié(s) n'appartiennent à aucune zone : un humain décide, ou classez-les dans crux.config.json.");
   say(count('edge'), 'changed file(s) talk to the outside world (edge zone): the simulation does not see them, so they are reviewed.', 'fichier(s) modifié(s) parlent au monde extérieur (zone edge) : la simulation ne les voit pas, ils sont donc relus.');
-  say(count('sim'), 'changed file(s) shape the simulation itself (sim zone): reviewed, and the score may not drop.', 'fichier(s) modifié(s) façonnent la simulation elle-même (zone sim) : relus, et le score ne peut pas baisser.');
+  say(count('sim'), 'changed file(s) shape the simulation itself (sim zone): reviewed, and the evidence may not weaken.', 'fichier(s) modifié(s) façonnent la simulation elle-même (zone sim) : relus, et les preuves ne peuvent pas s’affaiblir.');
   if (weaker && touchesSim && added.length > 0) {
     route = 'human';
     reasons.push({
@@ -523,7 +537,7 @@ export function runPr(opts: { projectDir: string; base: string; mutation?: boole
     gates: head.gates,
     behavior,
     diffCoverage: { lines, covered: lines - uncovered.length, uncovered },
-    score: { head: head.score, base: base?.score ?? null },
+    score: { head: head.score, base: base?.score ?? null, lost: uncaught },
     coverage: {
       head: head.coverage,
       base: base?.coverage ?? null,

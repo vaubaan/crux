@@ -133,7 +133,7 @@ Try each change, run `npx crux pr --base main`, then undo it with `git checkout 
 | In the same file, rename the outcome `'duplicate'` to `'already_reserved'` | **human** | Behavior changed, and a law that relied on that word now catches less |
 | In `src/clouds/payments/adapter.ts`, change `'POST'` to `'PUT'` | **review** | The simulation cannot see adapters |
 | In `src/actions/reserve.ts`, change `>=` to `>` | **blocked** | The law "we never hold more seats than the venue has" breaks |
-| In `src/sim.ts`, remove personas from the refund scenarios | **blocked** | The score drops and the simulation was edited in the same change |
+| In `src/sim.ts`, remove personas from the refund scenarios | **blocked** | Defects the laws caught on the base are no longer caught, and the simulation was edited in the same change |
 | Add `Date.now()` anywhere in `src/actions/` | **blocked** | `Date.now() reads the wall clock at src/actions/reserve.ts:16` |
 | Create `src/surface/http.ts` with `import { reserve } from '../actions/reserve.js'` | **blocked** | `src/surface/http.ts imports src/actions/reserve.ts (pure)`: a handler must go through the app |
 

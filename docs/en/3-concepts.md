@@ -88,16 +88,16 @@ The zones of the changed files set a minimum. Evidence then raises it, never low
 | Condition | Effect |
 |---|---|
 | A gate fails on the change | blocked |
-| The score or coverage drops, a sim file changed, and the change adds no action | blocked |
-| The score or coverage drops, a sim file changed, and the change adds an action | human: new actions need new scenarios and share the step budget |
-| The score or coverage drops otherwise | human |
+| The evidence weakens, a sim file changed, and the change adds no action | blocked |
+| The evidence weakens, a sim file changed, and the change adds an action | human: new actions need new scenarios and share the step budget |
+| The evidence weakens otherwise | human |
 | The who-may-do-what matrix changed | human |
 | Verified code changed and behavior differs from the base | at least review |
 | Verified code changed and a changed line never ran | at least review |
 | A question appears that the base did not have | at least review |
 | None of the above, and only pure or docs files changed | auto |
 
-When statements that ran on the base no longer run, the reasons name the first ones and `evidence.json` lists them all (`coverage.lost`).
+The evidence weakens when, on code that exists on both sides, a statement that ran on the base no longer runs (`coverage.lost`), or a defect the laws caught on the base is no longer caught (`score.lost`). The reasons name the first ones and `evidence.json` lists them all. Code deleted in the change weakens nothing, even when its removal lowers the score or the coverage ratio: the ratios stay in the evidence, for information.
 
 "Behavior" is the full sequence of outcomes, effects, masked logs, application state and fake-cloud state, for every run.
 

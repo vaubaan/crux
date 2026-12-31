@@ -174,7 +174,7 @@ Defects are placed only inside functions of pure-zone files. Loops carry an iter
 | `gates` | The gates with their detail |
 | `behavior` | `identical`, `different` (with the first differing step), `no-base`, or `not-run` when no simulated file changed |
 | `diffCoverage` | Changed executable lines, how many ran, and the ones that did not |
-| `score` | Values for head and base |
+| `score` | Values for head and base; `lost`, the defects the laws caught on the base and no longer catch, on code still there, as `{ fingerprint, file, line, op, before, change }` |
 | `coverage` | `head` and `base` ratios; `uncovered.head` and `uncovered.base`, the statements that never ran; `lost`, the statements that ran on the base and no longer run, at their head line |
 | `strengthened` | Settings the change raised, with the base and head values; both sides ran with them |
 | `questions` | Open questions with their witness run |

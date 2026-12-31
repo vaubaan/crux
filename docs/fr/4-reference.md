@@ -174,7 +174,7 @@ Les défauts ne sont placés que dans les fonctions des fichiers de la zone pure
 | `gates` | Les portes avec leur détail |
 | `behavior` | `identical`, `different` (avec la première étape divergente), `no-base`, ou `not-run` quand aucun fichier simulé n'a changé |
 | `diffCoverage` | Lignes exécutables modifiées, combien ont été exécutées, et celles qui ne l'ont pas été |
-| `score` | Valeurs pour la tête et la base |
+| `score` | Valeurs pour la tête et la base ; `lost`, les défauts que les lois détectaient sur la base et ne détectent plus, sur du code toujours là, sous la forme `{ fingerprint, file, line, op, before, change }` |
 | `coverage` | Taux `head` et `base` ; `uncovered.head` et `uncovered.base`, les instructions jamais exécutées ; `lost`, les instructions exécutées sur la base qui ne le sont plus, à leur ligne dans la tête |
 | `strengthened` | Réglages relevés par le changement, avec les valeurs de la base et de la tête ; les deux côtés ont tourné avec |
 | `questions` | Questions ouvertes avec leur exécution témoin |

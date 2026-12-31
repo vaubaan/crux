@@ -149,6 +149,38 @@ test('a change that adds an action and edits the simulation goes to a human, wit
   assert.ok(evidence.score.head! < evidence.score.base!, 'the score did drop');
 });
 
+// Deleting an action with its simulation: its mutants and statements go with it, and the
+// ratios may drop. Nothing that exists on both sides weakens, so the change is not blocked: the
+// matrix changes, and a human decides.
+test('deleting an action and its scenarios is judged on the code both sides share, not on the ratios', () => {
+  const evidence = scenario(() => {
+    fs.rmSync(path.join(repo, 'src/actions/erase.ts'));
+    // What only an erasure made matter goes with it, as in a real clean-up.
+    edit(repo, 'src/actions/reserve.ts', 'import { acknowledge, post,', 'import { post,');
+    edit(repo, 'src/actions/reserve.ts', "    // Buying again is a new relationship: an earlier erasure no longer applies, and an\n    // erasure request still being retried must not wipe the mail we are about to send.\n    office.forgottenBuyers = office.forgottenBuyers.filter((buyerId) => buyerId !== input.buyerId);\n    acknowledge(office, `forget:${input.buyerId}`);\n", '');
+    edit(repo, 'src/app.ts', "import { eraseBuyer } from './actions/erase.js';\n", '');
+    edit(repo, 'src/app.ts', 'refund, eraseBuyer, paymentResult', 'refund, paymentResult');
+    edit(repo, 'src/policy.ts', "  if (action === 'buyer.erase') {\n    return who.kind === 'user' && has(who.roles, 'owner') ? allow('owner') : deny('owner_only');\n  }\n", '');
+    edit(repo, 'src/sim.ts', "      out.push({ label: `erase ${buyerId}`, action: 'buyer.erase', input: { buyerId }, as: personas.owner });\n      out.push({ label: `erase ${buyerId}`, action: 'buyer.erase', input: { buyerId }, as: personas.viewer });\n", '');
+  }, true);
+  assert.equal(evidence.verdict, 'human', why(evidence));
+  assert.deepEqual(evidence.coverage.lost, []);
+  assert.deepEqual(evidence.score.lost, []);
+  assert.ok(evidence.policy.changes.some((change) => change.action === 'buyer.erase' && change.head === '(absent)'));
+  assert.match(why(evidence), /Who-may-do-what changed/);
+});
+
+// The same rule still blocks a simulation edit that stops catching a defect on code still there.
+test('a mutant caught on the base and no longer caught on code still there weakens the evidence', () => {
+  const evidence = scenario(() => {
+    edit(repo, 'src/sim.ts', 'for (const who of [personas.owner, personas.approvedBot, personas.unapprovedBot, personas.seller])', 'for (const who of [personas.seller])');
+  }, true);
+  assert.equal(evidence.verdict, 'blocked', why(evidence));
+  assert.ok(evidence.score.lost.length > 0, 'refunds are no longer checked');
+  assert.ok(evidence.score.lost.every((m) => m.file.startsWith('src/')));
+  assert.match(why(evidence), /mutant\(s\) the laws caught on the base are no longer caught: src\//);
+});
+
 test('a change may strengthen the rules it is judged by, never weaken them', () => {
   const evidence = scenario(() => {
     edit(repo, 'crux.config.json', '"steps": 24', '"steps": 30');

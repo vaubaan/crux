@@ -133,7 +133,7 @@ Essayez chaque changement, lancez `npx crux pr --base main --lang fr`, puis annu
 | Dans le même fichier, renommer le résultat `'duplicate'` en `'already_reserved'` | **human** | Le comportement change, et une loi qui s'appuyait sur ce mot détecte moins |
 | Dans `src/clouds/payments/adapter.ts`, remplacer `'POST'` par `'PUT'` | **review** | La simulation ne voit pas les adapters |
 | Dans `src/actions/reserve.ts`, remplacer `>=` par `>` | **blocked** | La loi « nous ne tenons jamais plus de places que la salle n'en a » est violée |
-| Dans `src/sim.ts`, retirer des personas des scénarios de remboursement | **blocked** | Le score baisse et la simulation est modifiée dans le même changement |
+| Dans `src/sim.ts`, retirer des personas des scénarios de remboursement | **blocked** | Des défauts que les lois détectaient sur la base ne le sont plus, et la simulation est modifiée dans le même changement |
 | Ajouter `Date.now()` n'importe où dans `src/actions/` | **blocked** | `Date.now() reads the wall clock at src/actions/reserve.ts:16` |
 | Créer `src/surface/http.ts` avec `import { reserve } from '../actions/reserve.js'` | **blocked** | `src/surface/http.ts imports src/actions/reserve.ts (pure)` : un handler doit passer par l'app |
 

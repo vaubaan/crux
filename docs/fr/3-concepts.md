@@ -88,16 +88,16 @@ Les zones des fichiers modifiés fixent un minimum. Les preuves le relèvent ens
 | Condition | Effet |
 |---|---|
 | Une porte échoue sur le changement | blocked |
-| Le score ou la couverture baissent, un fichier sim a changé, et le changement n'ajoute aucune action | blocked |
-| Le score ou la couverture baissent, un fichier sim a changé, et le changement ajoute une action | human : de nouvelles actions demandent de nouveaux scénarios et partagent le budget de pas |
-| Le score ou la couverture baissent dans les autres cas | human |
+| Les preuves s'affaiblissent, un fichier sim a changé, et le changement n'ajoute aucune action | blocked |
+| Les preuves s'affaiblissent, un fichier sim a changé, et le changement ajoute une action | human : de nouvelles actions demandent de nouveaux scénarios et partagent le budget de pas |
+| Les preuves s'affaiblissent dans les autres cas | human |
 | La matrice « qui peut faire quoi » a changé | human |
 | Du code vérifié change et le comportement diffère de la base | au moins review |
 | Du code vérifié change et une ligne modifiée n'a jamais été exécutée | au moins review |
 | Une question apparaît que la base n'avait pas | au moins review |
 | Rien de ce qui précède, et seuls des fichiers pure ou docs ont changé | auto |
 
-Quand des instructions exécutées sur la base ne le sont plus, les raisons nomment les premières et `evidence.json` les liste toutes (`coverage.lost`).
+Les preuves s'affaiblissent quand, sur du code présent des deux côtés, une instruction exécutée sur la base ne l'est plus (`coverage.lost`), ou qu'un défaut détecté par les lois sur la base ne l'est plus (`score.lost`). Les raisons nomment les premiers et `evidence.json` les liste tous. Du code supprimé par le changement n'affaiblit rien, même quand son retrait fait baisser le score ou le taux de couverture : les taux restent dans les preuves, pour information.
 
 Le « comportement » est la suite complète des résultats, effets, logs masqués, états de l'application et états des faux clouds, pour chaque exécution.
 
