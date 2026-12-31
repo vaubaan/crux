@@ -7,7 +7,7 @@ You will create a small ticket office, watch Crux check it, answer one of its qu
 ## Step 1 — Create the project
 
 ```bash
-npm install --save-dev @vaubaan/crux   # not on npm yet: see the note in the README
+npm install --save-dev @vaubaan/crux
 npx crux init shop && cd shop
 git init -q -b main && git add -A && git commit -qm base
 ```

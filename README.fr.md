@@ -10,7 +10,7 @@ Quand les agents écrivent l'essentiel du code, deux choses cèdent : personne n
 
 ## Essayer en deux minutes
 
-Le vérificateur demande Node 22.15 ou plus récent, quel que soit le langage de votre projet. Rien n'est encore publié : construisez le paquet depuis ce dépôt (`npm install && npm pack`) et installez le `.tgz` obtenu.
+Le vérificateur demande Node 22.15 ou plus récent, quel que soit le langage de votre projet.
 
 ```bash
 npm install --save-dev @vaubaan/crux
@@ -96,7 +96,7 @@ Un seul moteur juge tous les projets. Votre code et le noyau qu'il traverse rest
 |---|---|---|---|
 | Démarrer | `crux init shop` | `crux init shop --stack python` | `crux init shop --stack rust` |
 | Il faut aussi | — | Python 3.10 ou plus récent | cargo, et `rustup target add wasm32-unknown-unknown` |
-| Bibliothèque | `@vaubaan/crux` (npm) | `vaubaan-crux`, dans [`python/`](./python) | `vaubaan-crux`, dans [`rust/crux`](./rust/crux) |
+| Bibliothèque | `@vaubaan/crux` (npm) | `vaubaan-crux`, livré dans le paquet npm sous [`python/`](./python) | `vaubaan-crux`, livrée dans le paquet npm sous [`rust/crux`](./rust/crux) |
 | Exemple | [`examples/ticket-box`](./examples/ticket-box) | [`examples/ticket-box-python`](./examples/ticket-box-python) | [`examples/ticket-box-rust`](./examples/ticket-box-rust) |
 
 Les trois exemples sont la même application, et la suite de tests vérifie qu'ils se comportent à l'identique sur les mêmes 150 graines.
@@ -133,4 +133,4 @@ Vos vraies actions et votre vraie politique tournent contre de petits modèles e
 
 ## État
 
-Version 0.1.0 : une expérimentation, pas une version publiée. Rien n'est encore sur npm, PyPI ou crates.io. Les schémas sont générés par `npm run docs:figures`. Les messages de la ligne de commande sont en anglais ; le rapport HTML et les raisons du verdict existent en français (`--lang fr`).
+Version 0.1.0 : une expérimentation. Le vérificateur est sur npm sous le nom `@vaubaan/crux`, et il embarque le paquet Python et la crate Rust, qui ne sont pas encore sur PyPI ni crates.io. Les schémas sont générés par `npm run docs:figures`. Les messages de la ligne de commande sont en anglais ; le rapport HTML et les raisons du verdict existent en français (`--lang fr`).

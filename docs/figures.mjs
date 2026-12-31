@@ -441,8 +441,8 @@ const TEXT = {
       tooling: 'Your usual tooling',
       stacks: [
         ['TypeScript', 'Your actions and laws, plus the Crux kernel for TypeScript. Loaded in the same process as the engine.', '.ts', 'A Node process with the permission model on. Imports are resolved by zone; clock, randomness and console are tripwires.', 'npm install -D @vaubaan/crux\nimport { defineApp } from\n  \'@vaubaan/crux\''],
-        ['Python', 'Your actions and laws, plus the Crux kernel for Python. A separate interpreter answers the engine.', '.py', 'An isolated interpreter with an empty environment. Imports are filtered by zone, and an audit hook refuses sockets, processes and file writes.', 'pip install vaubaan-crux\nfrom crux import define_app'],
-        ['Rust', 'Your actions and laws, plus the Crux crate. Compiled to one WebAssembly module.', '.rs', 'A WebAssembly module that imports nothing: there is no clock, file or socket to call. Zone crossings are refused before the build.', 'cargo add vaubaan-crux\nuse crux::App;'],
+        ['Python', 'Your actions and laws, plus the Crux kernel for Python. A separate interpreter answers the engine.', '.py', 'An isolated interpreter with an empty environment. Imports are filtered by zone, and an audit hook refuses sockets, processes and file writes.', 'pip install \\\n  node_modules/@vaubaan/crux/python\nfrom crux import define_app'],
+        ['Rust', 'Your actions and laws, plus the Crux crate. Compiled to one WebAssembly module.', '.rs', 'A WebAssembly module that imports nothing: there is no clock, file or socket to call. Zone crossings are refused before the build.', 'crux = { package = "vaubaan-crux",\n  path = "…/@vaubaan/crux/rust/crux" }\nuse crux::App;'],
       ],
       foot: 'The three ticket-box examples are the same application. On the same 150 seeds they produce the same runs, step for step: the test suite checks it.',
     },
@@ -569,8 +569,8 @@ const TEXT = {
       tooling: 'Votre outillage habituel',
       stacks: [
         ['TypeScript', 'Vos actions et vos lois, avec le noyau Crux pour TypeScript. Chargés dans le même processus que le moteur.', '.ts', "Un processus Node avec le modèle de permissions activé. Les imports sont résolus par zone ; horloge, aléa et console sont des fils-pièges.", 'npm install -D @vaubaan/crux\nimport { defineApp } from\n  \'@vaubaan/crux\''],
-        ['Python', 'Vos actions et vos lois, avec le noyau Crux pour Python. Un interpréteur séparé répond au moteur.', '.py', "Un interpréteur isolé, à l'environnement vide. Les imports sont filtrés par zone, et un hook d'audit refuse sockets, processus et écritures de fichiers.", 'pip install vaubaan-crux\nfrom crux import define_app'],
-        ['Rust', 'Vos actions et vos lois, avec la crate Crux. Compilés en un seul module WebAssembly.', '.rs', "Un module WebAssembly qui n'importe rien : il n'existe ni horloge, ni fichier, ni socket à appeler. Les franchissements de zone sont refusés avant la compilation.", 'cargo add vaubaan-crux\nuse crux::App;'],
+        ['Python', 'Vos actions et vos lois, avec le noyau Crux pour Python. Un interpréteur séparé répond au moteur.', '.py', "Un interpréteur isolé, à l'environnement vide. Les imports sont filtrés par zone, et un hook d'audit refuse sockets, processus et écritures de fichiers.", 'pip install \\\n  node_modules/@vaubaan/crux/python\nfrom crux import define_app'],
+        ['Rust', 'Vos actions et vos lois, avec la crate Crux. Compilés en un seul module WebAssembly.', '.rs', "Un module WebAssembly qui n'importe rien : il n'existe ni horloge, ni fichier, ni socket à appeler. Les franchissements de zone sont refusés avant la compilation.", 'crux = { package = "vaubaan-crux",\n  path = "…/@vaubaan/crux/rust/crux" }\nuse crux::App;'],
       ],
       foot: "Les trois exemples ticket-box sont la même application. Sur les mêmes 150 graines, ils produisent les mêmes exécutions, pas à pas : la suite de tests le vérifie.",
     },

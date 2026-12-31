@@ -7,7 +7,7 @@ Vous allez créer une petite billetterie, regarder Crux la vérifier, répondre 
 ## Étape 1 — Créer le projet
 
 ```bash
-npm install --save-dev @vaubaan/crux   # pas encore sur npm : voir la note du README
+npm install --save-dev @vaubaan/crux
 npx crux init shop && cd shop
 git init -q -b main && git add -A && git commit -qm base
 ```
