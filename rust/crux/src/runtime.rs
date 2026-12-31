@@ -7,6 +7,11 @@
 //! A crash between two transactions loses nothing: the effect is still pending, and
 //! `recover()` delivers it again. Delivery is therefore "at least once": adapters must
 //! use `effect.key` to make a repeated call harmless.
+//!
+//! An effect without `reply` is fire-and-forget: it leaves the pending list once its
+//! adapter has been called, even when the call failed, since no action would receive the
+//! failure. The simulation loses such effects too. The runtime logs the loss as
+//! `{ "event": "effect_lost", cloud, op, key, status }`, without the error text, which is not masked.
 
 use crate::kernel::{self, DispatchResult};
 use crate::model::*;
@@ -152,8 +157,15 @@ impl<S: Serialize + DeserializeOwned, T: Store> Runtime<S, T> {
             let replies: Vec<(Effect, Value)> = batch.into_iter().map(|effect| { let reply = self.call(&effect); (effect, reply) }).collect();
             batch = Vec::new();
             for (effect, reply) in replies {
+                let status = reply["status"].clone();
                 let command = effect.reply.as_ref().map(|action| Command { action: action.clone(), input: Some(reply), who: Principal::new("system", "crux:reply"), tenant: None });
-                if let Some(result) = self.apply(command.as_ref(), Some(&effect.key))? {
+                let applied = self.apply(command.as_ref(), Some(&effect.key))?;
+                if command.is_none() && status != "ok" {
+                    if let Some(log) = self.log.as_mut() {
+                        log(&json!({ "event": "effect_lost", "cloud": effect.cloud, "op": effect.op, "key": effect.key, "status": status }));
+                    }
+                }
+                if let Some(result) = applied {
                     if let Some(command) = &command {
                         ran.push(ReplyAnswer { action: command.action.clone(), outcome: result.outcome.clone(), output: result.output.clone() });
                     }
@@ -308,6 +320,47 @@ mod tests {
         let anonymous = Command { who: Principal::new("anonymous", "a"), ..read };
         assert!(runtime.query(anonymous).unwrap().denied);
         assert!(runtime.query(command()).unwrap_err().contains("not_a_query"));
+    }
+
+    #[derive(Serialize, Deserialize)]
+    struct Sent {
+        sent: u64,
+    }
+
+    fn notify(state: Sent, _input: Value, ctx: &Ctx) -> Step<Sent> {
+        let effect = Effect::new("mail", "send", &format!("m{}", ctx.seq), json!({ "to": "a@b.c" }));
+        Step::new(Sent { sent: state.sent + 1 }, "sent").effects(vec![effect])
+    }
+
+    #[test]
+    fn a_fire_and_forget_effect_whose_adapter_fails_is_dropped_and_logged() {
+        let app = || App {
+            name: "notify",
+            tenant: "acme",
+            init: || Sent { sent: 0 },
+            actions: vec![Action { name: "notify", about: "notify", run: notify }],
+            policy: |_, _, _| allow("ok"),
+            personas: vec![],
+            open: vec![],
+            clouds: vec![Cloud { name: "mail", about: "mail", ops: vec!["send"], fields: vec![("to", Level::Pii)] }],
+            fields: vec![],
+            laws: vec![],
+        };
+        let cases: Vec<(Result<Value, String>, Option<&str>)> = vec![(Err("smtp down for a@b.c".into()), Some("error")), (Err("timeout".into()), Some("timeout")), (Ok(json!("queued")), None)];
+        for (outcome, status) in cases {
+            let logs = Rc::new(RefCell::new(Vec::new()));
+            let sink = logs.clone();
+            let store = Shared::default();
+            let adapter: Adapter = Box::new(move |_: &Effect| outcome.clone());
+            let mut runtime = create_runtime(app(), vec![("mail", adapter)], store.clone(), Box::new(|| 7)).with_log(Box::new(move |record: &Value| sink.borrow_mut().push(record.clone())));
+            let answer = runtime.dispatch(Command { action: "notify".into(), ..command() }).unwrap();
+            assert_eq!(answer, Answer { outcome: "sent".into(), denied: false, output: None, replies: vec![] });
+            assert!(store.inner.borrow().saved.as_ref().unwrap().outbox.is_empty());
+            let expected: Vec<Value> = status.map(|status| json!({ "event": "effect_lost", "cloud": "mail", "op": "send", "key": "m1", "status": status })).into_iter().collect();
+            let lost: Vec<Value> = logs.borrow().iter().filter(|record| record["event"] == "effect_lost").cloned().collect();
+            assert_eq!(lost, expected);
+            assert!(!Value::Array(logs.borrow().clone()).to_string().contains("a@b.c"));
+        }
     }
 
     #[test]

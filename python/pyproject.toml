@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vaubaan-crux"
-version = "0.2.0"
+version = "0.3.0"
 description = "Crux for Python: define actions, laws and clouds, and run them in production with the same kernel the verifier simulates."
 requires-python = ">=3.10"
 license = { text = "MIT" }

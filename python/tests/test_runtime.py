@@ -93,6 +93,33 @@ class RuntimeTest(unittest.TestCase):
             create_runtime(APP, {"bank": adapter}, store).dispatch({"action": "pay", "who": OWNER})
             self.assertEqual(store.state["status"], status)
 
+    def test_a_fire_and_forget_effect_whose_adapter_fails_is_dropped_and_logged(self):
+        @action("notify", "notify")
+        def notify(state, input, ctx):
+            effect = {"cloud": "mail", "op": "send", "key": f"m{ctx.seq}", "input": {"to": "a@b.c"}}
+            return step({"sent": state["sent"] + 1}, "sent", effects=[effect])
+
+        app = define_app(
+            name="notify", tenant="acme", init=lambda: {"sent": 0}, actions=[notify],
+            policy=lambda who, name, tenant: allow("ok"), personas={"owner": OWNER},
+            clouds=[define_cloud(name="mail", about="mail", ops=["send"], fields={"to": "pii"})], laws=[],
+        )
+
+        def down(effect):
+            raise ValueError("smtp down for a@b.c")
+
+        def slow(effect):
+            raise TimeoutError()
+
+        for adapter, status in ((down, "error"), (slow, "timeout"), (lambda effect: "queued", None)):
+            store, logs = MemoryStore(), []
+            answer = create_runtime(app, {"mail": adapter}, store, log=logs.append).dispatch({"action": "notify", "who": OWNER})
+            self.assertEqual(answer, {"outcome": "sent", "denied": False})
+            self.assertEqual(store.outbox, [])
+            expected = [{"event": "effect_lost", "cloud": "mail", "op": "send", "key": "m1", "status": status}] if status else []
+            self.assertEqual([record for record in logs if record["event"] == "effect_lost"], expected)
+            self.assertNotIn("a@b.c", repr(logs))
+
 
 if __name__ == "__main__":
     unittest.main()

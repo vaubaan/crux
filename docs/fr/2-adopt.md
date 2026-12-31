@@ -69,6 +69,8 @@ const runtime = createRuntime(app, { adapters, store });
 await runtime.dispatch({ action: 'ticket.reserve', input, who });
 ```
 
+**Fonctions Edge, Deno, navigateurs.** `@vaubaan/crux` contient aussi le moteur de simulation, qui a besoin de Node. Le code de production empaqueté pour une autre plateforme importe à la place `@vaubaan/crux/runtime` : le noyau, le runtime, `defineApp`, `defineAction`, `defineCloud`, `defineLaw` et les types, sans aucun module Node (il s'empaquette avec esbuild `platform: "neutral"`). Importez-le dans tous les fichiers que le paquet atteint, l'application, ses actions, ses lois et ses contrats compris. Seuls `src/sim.*` et les faux ont besoin de `@vaubaan/crux`. Dans la simulation, les deux noms donnent le même code.
+
 <details>
 <summary><strong>Le même appel en Python et en Rust</strong></summary>
 
@@ -117,6 +119,7 @@ C'est une esquisse pour PostgreSQL, pas du code exécuté par la suite de tests.
 - **Rien ne se perd lors d'un crash.** Un effet est enregistré avec l'état qui l'a décidé, et retiré dans la même transaction que celle qui applique sa réponse. `recover()` livre à nouveau ce qu'un processus mort a laissé : appelez-le au démarrage d'un processus, et périodiquement si vos processus sont des fonctions de courte durée.
 - **Trouver ce qui est en attente.** Avec un stockage par clé, `recover()` ne voit que sa propre clé. Une tâche planifiée a besoin de la liste des clés qui ont encore des effets en attente, et c'est une question pour votre base, pas pour l'interface du stockage : `select id from crux_state where jsonb_array_length(saved->'outbox') > 0`, avec un index partiel sur la même condition. Lancez `recover()` sur un runtime pour chaque clé renvoyée.
 - **La livraison est « au moins une fois ».** Après un crash, un adapter peut être appelé deux fois avec le même effet : utilisez `effect.key` comme clé d'idempotence auprès du fournisseur.
+- **Un effet sans `reply` peut se perdre.** Rien ne recevrait son échec : il quitte donc la liste des effets en attente dès que son adapter a été appelé, même si l'appel a échoué ou expiré. La simulation perd aussi ces effets : une loi qui a besoin de leur livraison y échoue. Le runtime signale la perte à `log` sous la forme `{ event: 'effect_lost', cloud, op, key, status }`, sans le texte de l'erreur, qui n'est pas masqué. Quand l'effet doit aboutir, donnez-lui une action de réponse et un réconciliateur dans `settle` qui le redemande.
 - **`ctx.seq` continue** à partir du compteur enregistré, dans n'importe quel processus.
 - **Plusieurs processus peuvent écrire**, à condition que la transaction du stockage soit exclusive (`for update` ci-dessus). L'appel à l'adapter a lieu hors de toute transaction : un fournisseur lent ne tient donc aucun verrou.
 - **Délais.** Un adapter qui met plus de 10 secondes reçoit la réponse `timeout`. Réglez `timeoutMs`, ou `timeouts` par cloud pour un fournisseur lent par nature. En Python et en Rust, les adapters portent leurs propres délais.

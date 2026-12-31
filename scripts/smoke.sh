@@ -21,6 +21,8 @@ trap 'rm -rf "$work"' EXIT
 cd "$work"
 npm init -y >/dev/null
 npm install --save-dev --ignore-scripts "$tarball" >/dev/null
+# The runtime-only entry resolves from the installed package (edge functions bundle it).
+node --input-type=module -e "import { createRuntime, canonical } from '@vaubaan/crux/runtime'; if (typeof createRuntime !== 'function' || canonical({ b: 1, a: 2 }) !== '{\"a\":2,\"b\":1}') process.exit(1);"
 
 # The real layout of an adopter: the verifier is installed inside the project it checks.
 inside() {

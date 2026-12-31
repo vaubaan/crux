@@ -74,7 +74,7 @@ Default zones, tested in this order:
 
 ## Application API
 
-Everything is imported from `@vaubaan/crux`.
+Everything is imported from `@vaubaan/crux`. `@vaubaan/crux/runtime` holds the same API without the simulation (`defineFake`, `defineSim`, `runSim`, `seededRng`, `BUILTIN_LAWS`, `checkStore`), and imports no Node module: use it in code bundled for an edge function, Deno or a browser.
 
 ```ts
 defineApp<S>({ name, tenant, init, actions, policy, personas, open?, clouds, fields?, laws })
@@ -92,7 +92,7 @@ checkStore(sim, (seed) => store, { seeds?, steps?, faultRate? })   // tests: { s
 |---|---|
 | `Principal` | `kind` (`user`, `agent`, `webhook`, `system`, `anonymous`), `id`, `tenant?`, `roles?`, `scopes?`, `verified?`, `approved?`, `onBehalfOf?` |
 | `Ctx` | `who`, `tenant`, `now` (logical clock), `seq` (dispatch counter) |
-| `Effect` | `cloud`, `op`, `input`, `key` (idempotency), `reply?` (action that receives the answer) |
+| `Effect` | `cloud`, `op`, `input`, `key` (idempotency), `reply?` (action that receives the answer; without it the effect is fire-and-forget and may be lost) |
 | `EffectReply` | `key`, `status` (`ok`, `error`, `timeout`), `result` |
 | `World` | `state`, `clouds`, `logs`, `now`, `last?` |
 | `World.last` | `action`, `input`, `who`, `tenant`, `outcome`, `denied`, `changed`, `output?` |

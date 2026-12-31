@@ -56,6 +56,38 @@ test('production runtime: a failing adapter becomes an "error" reply, a slow one
   assert.equal(slow.peek()!.status, 'timeout');
 });
 
+test('production runtime: a fire-and-forget effect whose adapter fails is dropped and logged', async () => {
+  type State = { sent: number };
+  const notify = defineApp<State>({
+    name: 'notify',
+    tenant: 'acme',
+    init: () => ({ sent: 0 }),
+    policy: () => ({ allow: true, reason: 'ok' }),
+    personas: { owner },
+    clouds: [defineCloud({ name: 'mail', about: 'mail', ops: ['send'], fields: { to: 'pii' } })],
+    laws: [],
+    actions: [
+      defineAction({
+        name: 'notify',
+        about: 'notify',
+        run: (state, _input, ctx) => ({ state: { sent: state.sent + 1 }, outcome: 'sent', effects: [{ cloud: 'mail', op: 'send', key: `m${ctx.seq}`, input: { to: 'a@b.c' } }] }),
+      }),
+    ],
+  });
+  for (const [adapter, status] of [[async () => { throw new Error('smtp down for a@b.c'); }, 'error'], [() => new Promise<string>(() => {}), 'timeout']] as const) {
+    const logs: JsonObject[] = [];
+    const store = memoryStore<State>();
+    const answer = await createRuntime(notify, { store, timeoutMs: 5, log: (record) => logs.push(record), adapters: { mail: adapter } }).dispatch({ action: 'notify', who: owner });
+    assert.deepEqual(answer, { outcome: 'sent', denied: false });
+    assert.deepEqual(store.outbox(), [], 'no action can receive the failure: the effect is not retried');
+    assert.deepEqual(logs.filter((record) => record.event === 'effect_lost'), [{ event: 'effect_lost', cloud: 'mail', op: 'send', key: 'm1', status }]);
+    assert.ok(!JSON.stringify(logs).includes('a@b.c'), 'the error text is not logged');
+  }
+  const logs: JsonObject[] = [];
+  await createRuntime(notify, { store: memoryStore<State>(), log: (record) => logs.push(record), adapters: { mail: async () => 'queued' } }).dispatch({ action: 'notify', who: owner });
+  assert.deepEqual(logs.filter((record) => record.event === 'effect_lost'), [], 'a delivered effect is not reported');
+});
+
 test('production runtime: an effect left pending by a crash is delivered again by recover()', async () => {
   type State = { status: string; tries: number };
   const store = memoryStore<State>();

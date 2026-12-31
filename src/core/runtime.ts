@@ -8,6 +8,11 @@
  * A crash between two transactions loses nothing: the effect is still pending, and
  * `recover()` delivers it again. Delivery is therefore "at least once": adapters must
  * use `effect.key` to make a repeated call harmless.
+ *
+ * An effect without `reply` is fire-and-forget: it leaves the pending list once its
+ * adapter has been called, even when the call failed, since no action would receive the
+ * failure. The simulation loses such effects too. The runtime logs the loss as
+ * `{ event: 'effect_lost', cloud, op, key, status }`, without the error text, which is not masked.
  */
 import { canonical, dispatch, type DispatchResult } from './kernel.js';
 import { CruxError } from './types.js';
@@ -158,6 +163,7 @@ export function createRuntime<S>(app: AppDef<S>, opts: RuntimeOptions<S>): Runti
       for (const [effect, reply] of replies) {
         const command = effect.reply ? { action: effect.reply, input: reply as unknown as JsonObject, who: REPLY_PRINCIPAL } : undefined;
         const result = await apply(command, effect.key);
+        if (!command && reply.status !== 'ok') opts.log?.({ event: 'effect_lost', cloud: effect.cloud, op: effect.op, key: effect.key, status: reply.status });
         if (result && command) ran.push({ action: command.action, outcome: result.outcome, ...(result.output === undefined ? {} : { output: result.output }) });
         next.push(...(result?.effects ?? []));
       }
