@@ -67,6 +67,22 @@ for (const [name, code, header] of denied) {
   });
 }
 
+// A dynamic import() is refused through a promise. Code that catches the rejection leaves no
+// crash behind: the refusal must still fail the check, whatever the timing.
+const dynamic: [string, string][] = [
+  ['a Node built-in', "void import('node:fs').catch(() => undefined);"],
+  ['a file outside the project', "void import('../../../outside.js').catch(() => undefined);"],
+  ['an undeclared package', "void import('typescript').catch(() => undefined);"],
+];
+for (const [name, code] of dynamic) {
+  test(`dynamic import denied, rejection caught: ${name}`, () => {
+    const result = checkWith(code);
+    assert.equal(result.ok, false, 'a refused import is never green');
+    assert.match(failing(result), /pure: .*import denied/);
+    assert.match(failing(result), /src\/actions\/reserve\.ts:\d+/, 'the report points at the offending line');
+  });
+}
+
 test('the environment is empty and the filesystem is read-only', () => {
   const result = checkWith("if (Object.keys(process.env).length > 0) throw new Error('env visible');");
   assert.ok(result.ok, failing(result));

@@ -104,7 +104,11 @@ async function main(): Promise<RunnerReport> {
   // --- module hooks --------------------------------------------------------------------
   const zoneOf = (file: string): Zone => classify(config, rel(file));
   const deny = (why: string, importer: string, specifier: string): never => {
-    throw new Error(`crux: import denied — ${rel(importer)} imports "${specifier}": ${why}`);
+    const message = `crux: import denied — ${rel(importer)} imports "${specifier}": ${why}`;
+    // A dynamic import() is refused through a promise the code may never await: record the
+    // refusal now, so the verdict does not depend on when Node reports the rejection.
+    trip(message);
+    throw new Error(message);
   };
   const findFile = (candidate: string): string | undefined => {
     const tries = [candidate, candidate.replace(/\.js$/, '.ts'), candidate.replace(/\.mjs$/, '.mts'), `${candidate}.ts`, path.join(candidate, 'index.ts')];
