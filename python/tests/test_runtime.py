@@ -5,7 +5,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from crux import MemoryStore, action, allow, create_runtime, define_app, define_cloud, step  # noqa: E402
+from crux import CruxError, MemoryStore, action, allow, create_runtime, define_app, define_cloud, step  # noqa: E402
 
 OWNER = {"kind": "user", "id": "o", "tenant": "acme", "roles": ["owner"]}
 
@@ -21,8 +21,13 @@ def done(state, reply, ctx):
     return step({"status": reply["status"], "seqs": state["seqs"] + [ctx.seq]}, reply["status"])
 
 
+@action("status", "status")
+def status(state, input, ctx):
+    return step(state, "read", output={"status": state["status"]})
+
+
 APP = define_app(
-    name="pay", tenant="acme", init=lambda: {"status": "new", "seqs": []}, actions=[pay, done],
+    name="pay", tenant="acme", init=lambda: {"status": "new", "seqs": []}, actions=[pay, done, status],
     policy=lambda who, name, tenant: allow("ok"), personas={"owner": OWNER},
     clouds=[define_cloud(name="bank", about="bank", ops=["pay"], fields={"amount": "internal"})],
     fields={"amount": "internal"}, laws=[],
@@ -65,6 +70,15 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(store.outbox, [])
         self.assertEqual(calls, ["p1", "p1"])
         self.assertEqual(restarted.recover(), 0)
+
+    def test_a_query_reads_under_the_same_guard_and_writes_nothing(self):
+        store = MemoryStore()
+        runtime = create_runtime(APP, {}, store)
+        self.assertEqual(runtime.query({"action": "status", "who": OWNER}), {"outcome": "read", "denied": False, "output": {"status": "new"}})
+        self.assertIsNone(store.saved)
+        self.assertTrue(runtime.query({"action": "status", "who": {"kind": "anonymous", "id": "a"}})["denied"])
+        with self.assertRaises(CruxError):
+            runtime.query({"action": "pay", "who": OWNER})
 
     def test_failures_and_timeouts_are_replies(self):
         def down(effect):

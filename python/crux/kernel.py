@@ -153,7 +153,10 @@ def dispatch(app: App, state, command, clock):
     for item in effects:
         _vet(app, item, name)
     logs = [audit(result["outcome"])] + [mask(record, levels, tainted) for record in (result.get("log") or [])]
-    return {"state": result["state"], "outcome": result["outcome"], "denied": False, "effects": effects, "logs": logs}
+    done = {"state": result["state"], "outcome": result["outcome"], "denied": False, "effects": effects, "logs": logs}
+    if result.get("output") is not None:
+        done["output"] = clone(result["output"])
+    return done
 
 
 def builtin_adversaries(tenant: str):

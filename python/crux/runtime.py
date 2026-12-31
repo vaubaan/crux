@@ -17,8 +17,16 @@ import threading
 import time
 
 from .kernel import dispatch
+from .model import CruxError
 
 _REPLY_PRINCIPAL = {"kind": "system", "id": "crux:reply"}
+
+
+def _answer(result):
+    answer = {"outcome": result["outcome"], "denied": result["denied"]}
+    if "output" in result:
+        answer["output"] = result["output"]
+    return answer
 
 
 class MemoryStore:
@@ -115,7 +123,26 @@ class Runtime:
         with self._lock:
             result = self._apply(command)
             self._deliver(result["effects"])
-            return {"outcome": result["outcome"], "denied": result["denied"]}
+            return _answer(result)
+
+    def query(self, command):
+        """A read: the same guard and the same action code, and nothing is written.
+
+        Raises `CruxError("not_a_query")` if the action changes the state or asks for an effect.
+        """
+        def step(saved):
+            before = saved or {"state": self._app.init(), "outbox": [], "seq": 0}
+            result = dispatch(self._app, before["state"], command, {"now": self._now(), "seq": before["seq"] + 1})
+            if result["effects"] or result["state"] != before["state"]:
+                raise CruxError("not_a_query", f'Action "{command["action"]}" changes the state or asks for an effect: use dispatch.')
+            return None, result
+
+        with self._lock:
+            result = self._store.transact(step)
+            if self._log:
+                for record in result["logs"]:
+                    self._log(record)
+            return _answer(result)
 
     def recover(self):
         """Delivers the effects a previous process left pending. Returns how many.

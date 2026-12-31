@@ -60,6 +60,8 @@ export interface Step<S> {
   readonly outcome: string;
   readonly effects?: readonly Effect[];
   readonly log?: readonly JsonObject[];
+  /** Data handed back to the caller: an identifier just created, the rows of a read. */
+  readonly output?: Json;
 }
 
 export interface ActionDef<S> {
@@ -87,6 +89,8 @@ export interface LastStep {
   readonly outcome: string;
   readonly denied: boolean;
   readonly changed: boolean;
+  /** What the action handed back to its caller, if anything. */
+  readonly output?: Json;
 }
 
 /** Everything a law may look at. */

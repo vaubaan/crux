@@ -21,14 +21,20 @@ trap 'rm -rf "$work"' EXIT
 cd "$work"
 npm init -y >/dev/null
 npm install --save-dev --ignore-scripts "$tarball" >/dev/null
+
+# The real layout of an adopter: the verifier is installed inside the project it checks.
+inside() {
+  (cd "$1" && { test -f package.json || npm init -y >/dev/null; } && npm install --save-dev --ignore-scripts "$tarball" >/dev/null && npx crux check "${@:2}")
+}
+
 npx crux init shop >/dev/null
-(cd shop && npx crux check)
+inside shop
 if command -v python3 >/dev/null; then
   npx crux init shop-python --stack python >/dev/null
-  (cd shop-python && npx crux check --no-mutation)
+  inside shop-python --no-mutation
 fi
 if command -v cargo >/dev/null; then
   npx crux init shop-rust --stack rust >/dev/null
-  (cd shop-rust && npx crux check --no-mutation)
+  inside shop-rust --no-mutation
 fi
 echo "$tarball"

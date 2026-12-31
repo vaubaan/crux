@@ -9,7 +9,8 @@
  * `recover()` delivers it again. Delivery is therefore "at least once": adapters must
  * use `effect.key` to make a repeated call harmless.
  */
-import { dispatch, type DispatchResult } from './kernel.js';
+import { canonical, dispatch, type DispatchResult } from './kernel.js';
+import { CruxError } from './types.js';
 import type { AppDef, Command, Effect, EffectReply, Json, JsonObject, Principal } from './types.js';
 
 /** Performs one effect against the real service. Throwing means "failed"; hanging means "timeout". */
@@ -50,9 +51,21 @@ export interface RuntimeOptions<S> {
   readonly timeouts?: Readonly<Record<string, number>>;
 }
 
+/** What the caller gets back. `output` is the data the action returned, if any. */
+export interface Answer {
+  readonly outcome: string;
+  readonly denied: boolean;
+  readonly output?: Json;
+}
+
 export interface Runtime {
   /** Resolves once the command and every effect and reply it triggered have been processed. */
-  dispatch: (command: Command) => Promise<{ outcome: string; denied: boolean }>;
+  dispatch: (command: Command) => Promise<Answer>;
+  /**
+   * A read: the same guard and the same action code, and nothing is written. Rejects
+   * with `not_a_query` if the action changes the state or asks for an effect.
+   */
+  query: (command: Command) => Promise<Answer>;
   /**
    * Delivers the effects a previous process left pending. Call it when a process
    * starts, and on a schedule if processes are short-lived. Resolves with the number
@@ -74,6 +87,9 @@ export function memoryStore<S>(): Store<S> & { peek: () => S | undefined; outbox
     seq: () => saved?.seq ?? 0,
   };
 }
+
+const answer = <S>(result: DispatchResult<S>): Answer =>
+  result.output === undefined ? { outcome: result.outcome, denied: result.denied } : { outcome: result.outcome, denied: result.denied, output: result.output };
 
 const REPLY_PRINCIPAL: Principal = { kind: 'system', id: 'crux:reply' };
 
@@ -145,7 +161,20 @@ export function createRuntime<S>(app: AppDef<S>, opts: RuntimeOptions<S>): Runti
       queued(async () => {
         const result = (await apply(command))!;
         await deliver(result.effects);
-        return { outcome: result.outcome, denied: result.denied };
+        return answer(result);
+      }),
+    query: (command) =>
+      queued(async () => {
+        const result = await opts.store.transact((saved) => {
+          const before = saved ?? { state: app.init(), outbox: [], seq: 0 };
+          const step = dispatch(app, before.state, command, { now: clock(), seq: before.seq + 1 });
+          if (step.effects.length > 0 || canonical(step.state as Json) !== canonical(before.state as Json)) {
+            throw new CruxError('not_a_query', `Action "${command.action}" changes the state or asks for an effect: use dispatch.`);
+          }
+          return { value: step };
+        });
+        for (const record of result.logs) opts.log?.(record);
+        return answer(result);
       }),
     recover: () =>
       queued(async () => {

@@ -122,7 +122,8 @@ export function remoteSubject(transport: Transport, description: Description, ex
     if (!result || typeof result.outcome !== 'string' || !Array.isArray(result.effects) || !Array.isArray(result.logs)) {
       throw new RemoteError('the application kernel returned a malformed result');
     }
-    return { state: result.state, outcome: result.outcome, denied: result.denied === true, effects: result.effects, logs: result.logs };
+    const shaped = { state: result.state, outcome: result.outcome, denied: result.denied === true, effects: result.effects, logs: result.logs };
+    return result.output === undefined || result.output === null ? shaped : { ...shaped, output: result.output };
   };
 
   const fakes: Record<string, FakeDef> = {};

@@ -277,6 +277,7 @@ function runSeed<S>(sim: SimDef<S>, seed: number, opts: SimOptions, out: SimResu
       outcome: result.outcome,
       denied: result.denied,
       changed: before !== after,
+      ...(result.output === undefined ? {} : { output: result.output }),
     };
     for (const log of result.logs) {
       const leak = findLeak(log, tainted);
@@ -287,12 +288,12 @@ function runSeed<S>(sim: SimDef<S>, seed: number, opts: SimOptions, out: SimResu
     record(
       `${message.who.kind}:${message.who.id} ${message.label}`,
       result.outcome,
-      `${after}|${canonical(clouds)}|${canonical(result.effects as unknown as Json)}|${canonical(result.logs as unknown as Json)}`,
+      `${after}|${canonical(clouds)}|${canonical(result.effects as unknown as Json)}|${canonical(result.logs as unknown as Json)}${result.output === undefined ? '' : `|${canonical(result.output)}`}`,
     );
     opts.onStep?.(
       seed,
       digests.length - 1,
-      () => `{"state":${after},"clouds":${canonical(clouds)},"effects":${canonical(result.effects as unknown as Json)},"logs":${canonical(result.logs as unknown as Json)}}`,
+      () => `{"state":${after},"clouds":${canonical(clouds)},"effects":${canonical(result.effects as unknown as Json)},"logs":${canonical(result.logs as unknown as Json)}${result.output === undefined ? '' : `,"output":${canonical(result.output)}`}}`,
     );
     const ambient = opts.probe?.();
     if (ambient) throw new LawBroken(BUILTIN_LAWS.pure, ambient);

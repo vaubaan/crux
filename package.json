@@ -1,6 +1,6 @@
 {
   "name": "@vaubaan/crux",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "description": "Crux — measured trust for AI-written code in TypeScript, Python and Rust: sandboxed simulation, constraint score, differential replay and diff-derived review routing.",

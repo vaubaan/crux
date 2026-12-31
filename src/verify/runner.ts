@@ -21,6 +21,8 @@ import { classify, normalize, type Zone } from './zones.js';
 import { SENTINEL, type RunnerJob, type RunnerReport } from './protocol.js';
 
 const PACKAGE = '@vaubaan/crux';
+/** The verifier's own compiled code. A project may live next to it (this repository's examples do). */
+const OWN_CODE = fs.realpathSync(fileURLToPath(new URL('../..', import.meta.url)));
 const INDEX_URL = new URL('../index.js', import.meta.url).href;
 
 /** Which zones a file may import from, once inside the sandbox. */
@@ -44,6 +46,10 @@ async function main(): Promise<RunnerReport> {
 
   const rel = (file: string): string => normalize(path.relative(root, file));
   const inRoot = (file: string): boolean => !path.relative(root, file).startsWith('..') && !path.isAbsolute(path.relative(root, file));
+  // Project code is what the zones govern. The verifier itself and installed packages may
+  // sit under the project root (node_modules), and they are not project code.
+  const isProject = (file: string): boolean =>
+    inRoot(file) && !file.includes(`${path.sep}node_modules${path.sep}`) && !file.startsWith(OWN_CODE + path.sep);
 
   // --- tripwires -----------------------------------------------------------------------
   const violations: { what: string; at: number }[] = [];
@@ -108,7 +114,7 @@ async function main(): Promise<RunnerReport> {
   registerHooks({
     resolve(specifier, context, nextResolve) {
       const importer = context.parentURL?.startsWith('file:') ? fileURLToPath(context.parentURL) : undefined;
-      if (!importer || !inRoot(importer)) return nextResolve(specifier, context);
+      if (!importer || !isProject(importer)) return nextResolve(specifier, context);
       if (specifier === PACKAGE || specifier.startsWith(`${PACKAGE}/`)) {
         return { url: INDEX_URL, format: 'module', shortCircuit: true };
       }
@@ -136,7 +142,7 @@ async function main(): Promise<RunnerReport> {
     load(url, context, nextLoad) {
       if (!url.startsWith('file:')) return nextLoad(url, context);
       const file = fileURLToPath(url);
-      if (!inRoot(file) || file.includes(`${path.sep}node_modules${path.sep}`)) return nextLoad(url, context);
+      if (!isProject(file)) return nextLoad(url, context);
       const zone = zoneOf(file);
       if (!MAY_IMPORT[zone]) throw new Error(`crux: "${rel(file)}" is in zone "${zone}" and cannot be loaded in the simulation`);
       const pure = zone === 'pure';

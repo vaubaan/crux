@@ -8,7 +8,7 @@
     "pr": "crux pr --base origin/main"
   },
   "devDependencies": {
-    "@vaubaan/crux": "^0.1.0",
+    "@vaubaan/crux": "^0.2.0",
     "typescript": "^5.7.3"
   }
 }

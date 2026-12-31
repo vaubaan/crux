@@ -141,9 +141,12 @@ def define_sim(app: App, fakes: Mapping[str, Fake], scenarios, settle=None) -> S
     return Sim(app=app, fakes=dict(fakes), scenarios=scenarios, settle=settle)
 
 
-def step(state, outcome: str, effects=(), log=()):
+def step(state, outcome: str, effects=(), log=(), output=None):
     """What an action returns."""
-    return {"state": state, "outcome": outcome, "effects": list(effects), "log": list(log)}
+    result = {"state": state, "outcome": outcome, "effects": list(effects), "log": list(log)}
+    if output is not None:
+        result["output"] = output  # data handed back to the caller
+    return result
 
 
 def effect(cloud: str, op: str, key: str, input: Mapping[str, Any], reply: Optional[str] = None):

@@ -57,6 +57,14 @@ impl Store for MemoryStore {
     }
 }
 
+/// What the caller gets back. `output` is the data the action returned, if any.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Answer {
+    pub outcome: String,
+    pub denied: bool,
+    pub output: Option<Value>,
+}
+
 pub struct Runtime<S, T: Store> {
     app: App<S>,
     adapters: Vec<(&'static str, Adapter)>,
@@ -142,11 +150,36 @@ impl<S: Serialize + DeserializeOwned, T: Store> Runtime<S, T> {
     }
 
     /// Returns once the command and every effect and reply it triggered are processed.
-    pub fn dispatch(&mut self, command: Command) -> Result<(String, bool), String> {
+    pub fn dispatch(&mut self, command: Command) -> Result<Answer, String> {
         let result = self.apply(Some(&command), None)?.ok_or_else(|| "no command was processed".to_string())?;
-        let answer = (result.outcome.clone(), result.denied);
+        let answer = Answer { outcome: result.outcome.clone(), denied: result.denied, output: result.output.clone() };
         self.deliver(result.effects)?;
         Ok(answer)
+    }
+
+    /// A read: the same guard and the same action code, and nothing is written.
+    /// Fails with `not_a_query` if the action changes the state or asks for an effect.
+    pub fn query(&mut self, command: Command) -> Result<Answer, String> {
+        let now = (self.now)();
+        let app = &self.app;
+        let mut done = None;
+        self.store.transact(&mut |saved| {
+            let (state, seq) = match saved {
+                Some(saved) => (saved.state.clone(), saved.seq),
+                None => (serde_json::to_value((app.init)()).map_err(|error| error.to_string())?, 0),
+            };
+            let result = kernel::dispatch(app, state.clone(), &command, Clock { now, seq: seq + 1 })?;
+            if !result.effects.is_empty() || result.state != state {
+                return Err(format!("CruxError: not_a_query: action \"{}\" changes the state or asks for an effect: use dispatch.", command.action));
+            }
+            done = Some(result);
+            Ok(None)
+        })?;
+        let result = done.ok_or_else(|| "no command was processed".to_string())?;
+        if let Some(log) = self.log.as_mut() {
+            result.logs.iter().for_each(|record| log(record));
+        }
+        Ok(Answer { outcome: result.outcome, denied: result.denied, output: result.output })
     }
 
     /// Delivers the effects a previous process left pending, and says how many.
@@ -188,12 +221,17 @@ mod tests {
         Step::new(state, &status)
     }
 
+    fn status(state: Pay, _input: Value, _ctx: &Ctx) -> Step<Pay> {
+        let output = json!({ "status": state.status });
+        Step::new(state, "read").output(output)
+    }
+
     fn app() -> App<Pay> {
         App {
             name: "pay",
             tenant: "acme",
             init: || Pay { status: "new".into(), seqs: vec![] },
-            actions: vec![Action { name: "pay", about: "pay", run: pay }, Action { name: "done", about: "done", run: done }],
+            actions: vec![Action { name: "pay", about: "pay", run: pay }, Action { name: "done", about: "done", run: done }, Action { name: "status", about: "status", run: status }],
             policy: |_, _, _| allow("ok"),
             personas: vec![],
             open: vec![],
@@ -234,7 +272,7 @@ mod tests {
     fn reply_is_dispatched_and_the_counter_continues() {
         let (store, calls) = (Shared::default(), Rc::new(RefCell::new(Vec::new())));
         let answer = create_runtime(app(), bank(&calls), store.clone(), Box::new(|| 7)).dispatch(command()).unwrap();
-        assert_eq!(answer, ("started".to_string(), false));
+        assert_eq!(answer, Answer { outcome: "started".into(), denied: false, output: None });
         create_runtime(app(), bank(&calls), store.clone(), Box::new(|| 7)).dispatch(command()).unwrap();
         let saved = store.inner.borrow().saved.clone().unwrap();
         assert_eq!(saved.state["status"], "ok");
@@ -243,10 +281,22 @@ mod tests {
     }
 
     #[test]
+    fn a_query_reads_under_the_same_guard_and_writes_nothing() {
+        let store = Shared::default();
+        let mut runtime = create_runtime(app(), vec![], store.clone(), Box::new(|| 7));
+        let read = Command { action: "status".into(), ..command() };
+        assert_eq!(runtime.query(read.clone()).unwrap(), Answer { outcome: "read".into(), denied: false, output: Some(json!({ "status": "new" })) });
+        assert!(store.inner.borrow().saved.is_none(), "nothing is written");
+        let anonymous = Command { who: Principal::new("anonymous", "a"), ..read };
+        assert!(runtime.query(anonymous).unwrap().denied);
+        assert!(runtime.query(command()).unwrap_err().contains("not_a_query"));
+    }
+
+    #[test]
     fn a_pending_effect_survives_a_crash() {
         let (store, calls) = (Shared::default(), Rc::new(RefCell::new(Vec::new())));
         let dying = Shared { dies_at: 2, ..store.clone() };
-        assert_eq!(create_runtime(app(), bank(&calls), dying, Box::new(|| 7)).dispatch(command()), Err("process died".to_string()));
+        assert_eq!(create_runtime(app(), bank(&calls), dying, Box::new(|| 7)).dispatch(command()).unwrap_err(), "process died");
         assert_eq!(store.inner.borrow().saved.as_ref().unwrap().outbox.len(), 1);
         let mut restarted = create_runtime(app(), bank(&calls), Shared { inner: store.inner.clone(), ..Shared::default() }, Box::new(|| 7));
         assert_eq!(restarted.recover(), Ok(1));

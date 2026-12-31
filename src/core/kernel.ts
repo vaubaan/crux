@@ -165,6 +165,8 @@ export interface DispatchResult<S> {
   readonly denied: boolean;
   readonly effects: readonly Effect[];
   readonly logs: readonly JsonObject[];
+  /** Data the action hands back to its caller. Absent when the action returned none. */
+  readonly output?: Json;
 }
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -201,7 +203,8 @@ export function dispatch<S>(
   const effects = [...(step.effects ?? [])];
   for (const effect of effects) vetEffect(app, effect, action.name);
   const logs = [audit(step.outcome), ...(step.log ?? []).map((record) => mask(record, levels, tainted))];
-  return { state: step.state, outcome: step.outcome, denied: false, effects, logs };
+  const result: DispatchResult<S> = { state: step.state, outcome: step.outcome, denied: false, effects, logs };
+  return step.output === undefined ? result : { ...result, output: clone(step.output) };
 }
 
 const AUDIT_LEVELS: Record<string, Level> = {

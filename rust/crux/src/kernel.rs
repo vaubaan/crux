@@ -24,6 +24,9 @@ pub struct DispatchResult {
     pub denied: bool,
     pub effects: Vec<Effect>,
     pub logs: Vec<Value>,
+    /// Data the action hands back to its caller.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output: Option<Value>,
 }
 
 type Levels = Vec<(String, Level)>;
@@ -169,7 +172,7 @@ pub fn dispatch<S: Serialize + DeserializeOwned>(app: &App<S>, state: Value, com
     };
     let denied = |state: Value, outcome: String| {
         let logs = vec![audit(&outcome)];
-        Ok(DispatchResult { state, outcome, denied: true, effects: Vec::new(), logs })
+        Ok(DispatchResult { state, outcome, denied: true, effects: Vec::new(), logs, output: None })
     };
 
     let Some(action) = app.actions.iter().find(|candidate| candidate.name == command.action) else {
@@ -189,7 +192,7 @@ pub fn dispatch<S: Serialize + DeserializeOwned>(app: &App<S>, state: Value, com
     let mut logs = vec![audit(&step.outcome)];
     logs.extend(step.log.iter().map(|record| mask(record, &levels, &tainted)));
     let state = serde_json::to_value(&step.state).map_err(|error| format!("CruxError: the state is not plain JSON: {error}"))?;
-    Ok(DispatchResult { state, outcome: step.outcome, denied: false, effects: step.effects, logs })
+    Ok(DispatchResult { state, outcome: step.outcome, denied: false, effects: step.effects, logs, output: step.output })
 }
 
 /// Principals every app is tested against, whatever its own personas are.

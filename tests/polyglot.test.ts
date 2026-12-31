@@ -245,3 +245,25 @@ test('Rust: the production runtime recovers pending effects and keeps its counte
   const run = spawnSync('cargo', ['test', '--manifest-path', manifest], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr.split('\n').slice(-15).join('\n'));
 });
+
+// --- the verifier installed inside the project it checks ----------------------------------------
+test('crux works when it is installed in node_modules of the project it verifies', () => {
+  const dir = copyExample();
+  try {
+    const repo = fileURLToPath(new URL('../..', import.meta.url));
+    const own = path.join(dir, 'node_modules', '@vaubaan', 'crux');
+    fs.mkdirSync(own, { recursive: true });
+    fs.cpSync(path.join(repo, 'dist'), path.join(own, 'dist'), { recursive: true });
+    fs.copyFileSync(path.join(repo, 'package.json'), path.join(own, 'package.json'));
+    fs.symlinkSync(path.join(repo, 'node_modules', 'typescript'), path.join(dir, 'node_modules', 'typescript'));
+    const run = spawnSync(process.execPath, [path.join(own, 'dist', 'src', 'cli.js'), 'check', dir, '--no-mutation'], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    // Project code still cannot reach into node_modules by a relative path.
+    edit(dir, 'src/actions/reserve.ts', 'run: (office, input: ReserveInput) => {', "run: (office, input: ReserveInput) => {\n    void import('../../node_modules/typescript/lib/typescript.js');");
+    const escaped = spawnSync(process.execPath, [path.join(own, 'dist', 'src', 'cli.js'), 'check', dir, '--no-mutation'], { encoding: 'utf8' });
+    assert.equal(escaped.status, 1);
+    assert.match(escaped.stdout, /import denied|FAIL/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

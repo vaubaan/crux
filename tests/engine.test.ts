@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { defineAction, defineApp, defineCloud, defineFake, defineLaw, defineSim, runSim, type Principal } from '../src/index.js';
+import { checkStore, defineAction, defineApp, defineCloud, defineFake, defineLaw, defineSim, memoryStore, runSim, type Principal } from '../src/index.js';
 
 const owner: Principal = { kind: 'user', id: 'o', tenant: 'acme', roles: ['owner'] };
 const system: Principal = { kind: 'system', id: 's' };
@@ -115,4 +115,46 @@ test('a system that never becomes quiet fails the built-in settle law', () => {
   });
   const sim = defineSim({ app, fakes: {}, scenarios: () => [{ action: 'tick', as: system }], settle: () => [{ action: 'tick', as: system }] });
   assert.equal(runSim(sim, { seeds: 1, steps: 3, faultRate: 0 }).failures[0]!.law, 'crux/settles');
+});
+
+test('what an action hands back is part of the behavior, and laws can read it', () => {
+  const counter = (shown: (n: number) => number, lawful = true) => {
+    const app = defineApp<{ n: number }>({
+      name: 'counter', tenant: 'acme', init: () => ({ n: 0 }), policy: () => ({ allow: true, reason: 'ok' }), personas: {}, clouds: [],
+      laws: [defineLaw<{ n: number }>({
+        id: 'reads-are-true', statement: 'A read returns the value that is stored.', when: 'always',
+        check: (world) => world.last?.action !== 'read' || !lawful || (world.last.output as { n: number }).n === world.state.n || 'the read lied',
+      })],
+      actions: [
+        defineAction<{ n: number }>({ name: 'bump', about: 'bump', run: (state) => ({ state: { n: state.n + 1 }, outcome: 'bumped' }) }),
+        defineAction<{ n: number }>({ name: 'read', about: 'read', run: (state) => ({ state, outcome: 'read', output: { n: shown(state.n) } }) }),
+      ],
+    });
+    return defineSim({ app, fakes: {}, scenarios: () => [{ action: 'bump', as: system }, { action: 'read', as: system }] });
+  };
+  const run = { seeds: 3, steps: 8, faultRate: 0 };
+  const honest = runSim(counter((n) => n), run);
+  assert.equal(honest.failures.length, 0);
+  assert.equal(runSim(counter((n) => n + 1), run).failures[0]!.law, 'reads-are-true');
+  // With no law on it, a different output is still a different behavior for `crux pr`.
+  assert.notDeepEqual(runSim(counter((n) => n + 1, false), run).traces[1]!.digests, runSim(counter((n) => n, false), run).traces[1]!.digests);
+});
+
+test('checkStore: a faithful store passes, a store that alters a value is reported with the path', async () => {
+  const sim = shop({ retry: true });
+  const faithful = await checkStore(sim, () => memoryStore<Shop>(), { seeds: 3 });
+  assert.ok(faithful.states > 10);
+  assert.deepEqual(faithful.issues, []);
+
+  // A store that loses the type of a number, as a careless column mapping would.
+  const lossy = () => {
+    const inner = memoryStore<Shop>();
+    return { transact: ((step) => inner.transact((saved) => step(saved && { ...saved, state: { ...saved.state, hook: String(saved.state.hook) as unknown as number } }))) as typeof inner.transact };
+  };
+  const broken = await checkStore(sim, lossy, { seeds: 3 });
+  assert.equal(broken.issues.length, 3, 'one issue per run, at the first state that differs');
+  assert.equal(broken.issues[0]!.where, 'state.hook');
+
+  const refusing = await checkStore(sim, () => ({ transact: async () => { throw new Error('constraint violated'); } }), { seeds: 1 });
+  assert.match(refusing.issues[0]!.read, /constraint violated/);
 });

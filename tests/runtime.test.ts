@@ -25,6 +25,7 @@ const app = defineApp<{ status: string; tries: number }>({
         log: [{ amount: 5, card: '4242' }],
       }),
     }),
+    defineAction({ name: 'status', about: 'status', run: (state) => ({ state, outcome: 'read', output: { status: state.status, tries: state.tries } }) }),
     defineAction({ name: 'done', about: 'done', run: (state, reply: { status: string }) => ({ state: { ...state, status: reply.status }, outcome: reply.status }) }),
   ],
 });
@@ -95,6 +96,18 @@ test('production runtime: a slow provider can have its own timeout', async () =>
   const bank = () => new Promise<string>((resolve) => setTimeout(() => resolve('late'), 60));
   await createRuntime(app, { store, timeoutMs: 5, timeouts: { bank: 2_000 }, adapters: { bank } }).dispatch({ action: 'pay', who: owner });
   assert.equal(store.peek()!.status, 'ok');
+});
+
+test('production runtime: an action hands data back, and a query reads under the same guard without writing', async () => {
+  const store = memoryStore<{ status: string; tries: number }>();
+  const runtime = createRuntime(app, { store, adapters: { bank: async () => 'receipt' } });
+  assert.deepEqual(await runtime.query({ action: 'status', who: owner }), { outcome: 'read', denied: false, output: { status: 'new', tries: 0 } });
+  assert.equal(store.peek(), undefined, 'a query writes nothing');
+  assert.equal(store.seq(), 0);
+  assert.equal((await runtime.query({ action: 'status', who: { kind: 'anonymous', id: 'a' } })).denied, true);
+  await assert.rejects(runtime.query({ action: 'pay', who: owner }), /not_a_query|changes the state/);
+  await runtime.dispatch({ action: 'pay', who: owner });
+  assert.deepEqual((await runtime.dispatch({ action: 'status', who: owner })).output, { status: 'ok', tries: 1 });
 });
 
 test('zones: first match wins, hidden files are control, unknown files need a human', () => {

@@ -76,13 +76,14 @@ Tout s'importe depuis `@vaubaan/crux`.
 
 ```ts
 defineApp<S>({ name, tenant, init, actions, policy, personas, open?, clouds, fields?, laws })
-defineAction<S>({ name, about, run: (state, input, ctx) => ({ state, outcome, effects?, log? }) })
+defineAction<S>({ name, about, run: (state, input, ctx) => ({ state, outcome, effects?, log?, output? }) })
 defineCloud({ name, about, ops, fields })          // fields: public | internal | pii | secret
 defineLaw<S>({ id, statement, when: 'always' | 'settled', check: (world) => true | 'pourquoi non' })
 defineFake<C>({ init, handle: (cloud, effect) => ({ cloud, result?, events? }) })
 defineSim({ app, fakes, scenarios: (world) => Candidate[], settle?: (world) => Candidate[] })
-createRuntime(app, { adapters, store, log?, now?, timeoutMs?, timeouts? })   // production : { dispatch(command), recover() }
+createRuntime(app, { adapters, store, log?, now?, timeoutMs?, timeouts? })   // production : { dispatch(command), query(command), recover() }
 // Store<S> : { transact(step) } où step(saved | undefined) renvoie { save?, value }, et saved vaut { state, outbox, seq }
+checkStore(sim, (seed) => store, { seeds?, steps?, faultRate? })   // tests : { states, issues: [{ seed, step, where, wrote, read }] }
 ```
 
 | Type | Champs |
@@ -92,7 +93,7 @@ createRuntime(app, { adapters, store, log?, now?, timeoutMs?, timeouts? })   // 
 | `Effect` | `cloud`, `op`, `input`, `key` (idempotence), `reply?` (action qui reçoit la réponse) |
 | `EffectReply` | `key`, `status` (`ok`, `error`, `timeout`), `result` |
 | `World` | `state`, `clouds`, `logs`, `now`, `last?` |
-| `World.last` | `action`, `input`, `who`, `tenant`, `outcome`, `denied`, `changed` |
+| `World.last` | `action`, `input`, `who`, `tenant`, `outcome`, `denied`, `changed`, `output?` |
 | `Candidate` | `action`, `input?`, `as` (un principal), `tenant?`, `label?` |
 
 Les identifiants de loi commençant par `crux/` sont réservés.
@@ -102,12 +103,12 @@ Les identifiants de loi commençant par `crux/` sont réservés.
 
 ```python
 define_app(name=, tenant=, init=, actions=, policy=, personas=, open=, clouds=, fields=, laws=)
-@action("ticket.reserve", "Reserve a seat")      # def reserve(state, input, ctx): return step(state, "reserved", effects=[...])
+@action("ticket.reserve", "Reserve a seat")      # def reserve(state, input, ctx): return step(state, "reserved", effects=[...], output=...)
 define_cloud(name=, about=, ops=, fields=)
 @law("no-overselling", "We never hold more seats than the venue has.")   # def check(world): return True or "why not"
 define_fake(init=, handle=)                      # handle(cloud, effect) -> {"cloud": ..., "result": ..., "events": [...]}
 define_sim(app=, fakes=, scenarios=, settle=)    # le module sim l'expose sous le nom `sim`
-create_runtime(app, adapters, store=None, log=None, now=None)   # production
+create_runtime(app, adapters, store=None, log=None, now=None)   # production: .dispatch(command), .query(command), .recover()
 ```
 
 L'état, les principaux, les effets et les étapes sont des dicts et des listes ordinaires. `effect(cloud=, op=, key=, input=, reply=)`, `allow("pourquoi")` et `deny("pourquoi")` les construisent. Ajoutez `when="settled"` à `@law` pour une loi au repos. L'exemple fait référence : [`examples/ticket-box-python`](../../examples/ticket-box-python).
@@ -120,13 +121,13 @@ L'état, les principaux, les effets et les étapes sont des dicts et des listes 
 ```rust
 App { name, tenant, init, actions, policy, personas, open, clouds, fields, laws }
 Action { name, about, run }        // fn run(state: S, input: Value, ctx: &Ctx) -> Step<S>
-Step::new(state, "reserved").effects(vec![...])
+Step::new(state, "reserved").effects(vec![...]).output(json!({ ... }))
 Effect::new("payments", "charge", key, json!({ ... })).reply("payment.settled")
 Law { id, statement, when: When::Always | When::Settled, check }   // fn(&World<S>) -> Result<(), String>
 Fake::new(init, handle)            // un modèle typé du fournisseur
 Sim { app, fakes, scenarios, settle }
 crux::export!(crate::sim::sim);    // une fois, dans src/lib.rs
-create_runtime(app, adapters, store, now)   // production
+create_runtime(app, adapters, store, now)   // production: .dispatch(command), .query(command), .recover()
 ```
 
 L'état est n'importe quel type `serde` ; `Cargo.toml` doit porter `crate-type = ["cdylib", "rlib"]`. Préférez `IndexMap` à `HashMap` pour un ordre de parcours stable. L'exemple fait référence : [`examples/ticket-box-rust`](../../examples/ticket-box-rust).

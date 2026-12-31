@@ -133,4 +133,4 @@ Vos vraies actions et votre vraie politique tournent contre de petits modèles e
 
 ## État
 
-Version 0.1.1 : une expérimentation. Le vérificateur est sur npm sous le nom `@vaubaan/crux`, et il embarque le paquet Python et la crate Rust, qui ne sont pas encore sur PyPI ni crates.io. Les schémas sont générés par `npm run docs:figures`. Les messages de la ligne de commande sont en anglais ; le rapport HTML et les raisons du verdict existent en français (`--lang fr`).
+Version 0.2.0 : une expérimentation. Le vérificateur est sur npm sous le nom `@vaubaan/crux`, et il embarque le paquet Python et la crate Rust, qui ne sont pas encore sur PyPI ni crates.io. Les schémas sont générés par `npm run docs:figures`. Les messages de la ligne de commande sont en anglais ; le rapport HTML et les raisons du verdict existent en français (`--lang fr`).

@@ -128,11 +128,13 @@ pub struct Step<S> {
     pub outcome: String,
     pub effects: Vec<Effect>,
     pub log: Vec<Value>,
+    /// Data handed back to the caller: an identifier just created, the rows of a read.
+    pub output: Option<Value>,
 }
 
 impl<S> Step<S> {
     pub fn new(state: S, outcome: &str) -> Self {
-        Step { state, outcome: outcome.into(), effects: Vec::new(), log: Vec::new() }
+        Step { state, outcome: outcome.into(), effects: Vec::new(), log: Vec::new(), output: None }
     }
     pub fn effects(mut self, effects: Vec<Effect>) -> Self {
         self.effects = effects;
@@ -140,6 +142,10 @@ impl<S> Step<S> {
     }
     pub fn log(mut self, log: Vec<Value>) -> Self {
         self.log = log;
+        self
+    }
+    pub fn output(mut self, output: Value) -> Self {
+        self.output = Some(output);
         self
     }
 }
@@ -168,6 +174,9 @@ pub struct LastStep {
     pub outcome: String,
     pub denied: bool,
     pub changed: bool,
+    /// What the action handed back to its caller, if anything.
+    #[serde(default)]
+    pub output: Option<Value>,
 }
 
 /// Everything a law or a scenario may look at.
