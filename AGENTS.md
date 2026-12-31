@@ -8,3 +8,4 @@ This repository is Crux (`@vaubaan/crux`, command `crux`): a verifier written in
 - `examples/ticket-box/`, `examples/ticket-box-python/` and `examples/ticket-box-rust/` are the same application, and the templates copied by `crux init --stack`. Check them with `npm run check:examples`.
 - Documentation lives in `README.md`, `README.fr.md` and `docs/{en,fr}/`. Keep both languages in step. Figures are generated: edit `docs/figures.mjs`, then run `npm run docs:figures`; never edit the SVG files by hand.
 - Quote tool output in the docs only after running the tool.
+- Release to npm: bump `version` in `package.json`, merge to `main`, then a maintainer pushes the tag `npm-crux-v<version>`. `.github/workflows/publish-npm.yml` tests, runs `scripts/smoke.sh` and stages the tarball; a maintainer approves it on npm with a second factor. Never publish from an agent session, and never add an npm token.

@@ -1,0 +1,61 @@
+name: publish-npm
+# Stages @vaubaan/crux on npm when a maintainer pushes the tag npm-crux-v<version>.
+#
+# Nothing is published by this job. `npm stage publish` uploads the version and keeps
+# it hidden until a maintainer approves it with a second factor, on npmjs.com or with
+# `npm stage list @vaubaan/crux` then `npm stage approve <id>` (npm 11.15 or newer).
+#
+# There is no token and no secret: npm trusts this repository and this workflow file
+# (trusted publishing, OIDC). On npmjs.com the package must list `vaubaan/crux` and
+# `publish-npm.yml` as its trusted publisher, with no allowed action ticked, so that
+# this workflow can stage and nothing else.
+on:
+  push:
+    tags: ['npm-crux-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # No dependency cache: a cache written by another job could change what is published.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+      - run: npm ci
+      - name: The tag must be the version in package.json
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          test "$TAG" = "npm-crux-v$version" || { echo "tag $TAG does not match version $version" >&2; exit 1; }
+      - run: npm test
+      - name: Pack, install outside the repository, check new projects
+        id: smoke
+        run: |
+          scripts/smoke.sh "$RUNNER_TEMP/pack" | tee "$RUNNER_TEMP/smoke.log"
+          echo "tarball=$(tail -n 1 "$RUNNER_TEMP/smoke.log")" >> "$GITHUB_OUTPUT"
+      - name: Stage the tarball that was just tested
+        env:
+          TARBALL: ${{ steps.smoke.outputs.tarball }}
+        run: |
+          npm stage publish "$TARBALL" --access public
+          {
+            echo "Staged $(basename "$TARBALL"). It is not public yet."
+            echo "A maintainer approves it on npmjs.com, or with:"
+            echo '    npm stage list @vaubaan/crux'
+            echo '    npm stage approve <id>'
+          } >> "$GITHUB_STEP_SUMMARY"
