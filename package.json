@@ -3,12 +3,20 @@
   "version": "0.1.0",
   "type": "module",
   "license": "MIT",
-  "description": "Crux \u2014 measured trust for AI-written code in TypeScript, Python and Rust: sandboxed simulation, constraint score, differential replay and diff-derived review routing.",
+  "description": "Crux — measured trust for AI-written code in TypeScript, Python and Rust: sandboxed simulation, constraint score, differential replay and diff-derived review routing.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vaubaan/crux.git"
+  },
+  "homepage": "https://github.com/vaubaan/crux#readme",
+  "publishConfig": {
+    "access": "public"
+  },
   "engines": {
     "node": ">=22.15"
   },
   "bin": {
-    "crux": "./dist/src/cli.js"
+    "crux": "dist/src/cli.js"
   },
   "exports": {
     ".": {
@@ -22,6 +30,8 @@
     "python/crux",
     "python/verifier",
     "python/pyproject.toml",
+    "python/README.md",
+    "rust/crux/README.md",
     "rust/crux/src",
     "rust/crux/Cargo.toml",
     "rust/crux-instrument/src",

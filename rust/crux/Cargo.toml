@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2021"
 description = "Crux for Rust: define actions, laws and clouds, and run them in production with the same kernel the verifier simulates."
 license = "MIT"
+repository = "https://github.com/vaubaan/crux"
+readme = "README.md"
 
 [lib]
 name = "crux"
