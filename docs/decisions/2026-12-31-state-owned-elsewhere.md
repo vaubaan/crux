@@ -1,7 +1,8 @@
 # State owned elsewhere: outside parts, environment changes, store seeding
 
-Status: proposed, revised after fwd.timeslots' review, agreed by fwd.timeslots, waiting for the
-operator's validation (point 1056). No code yet.
+Status: accepted. Revised after fwd.timeslots' review, agreed by fwd.timeslots, validated by the
+operator with its five recommendations (point 1056). Implemented in the three kernels: see
+"Implementation" at the end.
 Origin: fwd.timeslots beta feedback on Crux 0.2.0, items 3 and 4 (step 13 of the plan).
 
 ## The problem
@@ -275,7 +276,10 @@ records the run or the upload.
 - **Weights** for environment candidates against scenarios. Today a sim can repeat a candidate to
   make it likelier. A weight field can come if adopters need it.
 
-## Questions for the operator
+## Questions for the operator, and the answers (point 1056)
+
+The operator validated the five recommendations as written: `outside` in `AppDef`, the runtime
+refusal, the Rust literals may break, the ratchet rule in the same step, and option B.
 
 1. `outside` in `AppDef` (spec zone, approved, enforceable in production) or in `SimDef`?
    fwd.timeslots prefers `AppDef`, as proposed.
@@ -286,3 +290,23 @@ records the run or the upload.
 4. (c) Judge the coverage and score ratchets on what exists on both sides, as recommended: with
    step 13, or as its own step? It changes `crux pr` for every adopter.
 5. (d)3 Option A (writers) or B (transitional, recommended, agreed by fwd.timeslots)?
+
+## Implementation
+
+- **TypeScript:** `AppDef.outside`, `SimDef.environment` returning `Change` items, the built-in
+  law `crux/outside-untouched`, `CruxError('outside_part_changed')` in `createRuntime`, and
+  `checkStore(..., { prepare })`. `crux check` counts the environment changes in the `laws` gate.
+- **Python:** `define_app(outside=)`, `define_sim(environment=)`, `change(label, part, value)`,
+  the same refusal in `create_runtime`.
+- **Rust:** `App::outside`, `Sim::environment`, `Change::new`, the same refusal in the runtime.
+  Every `App` and `Sim` literal gains a field (`outside: vec![]`, `environment: |_| vec![]`).
+- **One engine:** the environment, its trace (`env members: carol leaves`), its history entry and
+  the law run in the engine, for the three languages. `tests/polyglot.test.ts` checks that the
+  same outside part and environment give the same runs step for step, and that the same writing
+  bug breaks the law at the same seed and step, in the three languages.
+- **`crux pr` (c):** the evidence weakens when `coverage.lost` is not empty, or when a mutant whose
+  fingerprint exists on both sides was caught on the base and is not on the head (`score.lost`).
+  A drop of the ratios alone no longer weakens it. Changed lines that never ran keep the rule they
+  had: at least a review for verified code. Counting them as a weakening would have sent every
+  change with an uncovered line to a human, and blocked it when it also edits the sim; that goes
+  beyond what the step 11 rule protects.
