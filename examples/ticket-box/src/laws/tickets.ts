@@ -1,5 +1,5 @@
 import { defineLaw, type World } from '@vaubaan/crux';
-import { holdsSeat, type BoxOffice } from '../domain/tickets.js';
+import type { BoxOffice, Ticket } from '../domain/tickets.js';
 import type { PaymentsCloud } from '../clouds/payments/fake.js';
 import type { MailerCloud } from '../clouds/mailer/fake.js';
 
@@ -7,6 +7,9 @@ type Office = World<BoxOffice>;
 const payments = (world: Office): PaymentsCloud => world.clouds.payments as PaymentsCloud;
 const mailer = (world: Office): MailerCloud => world.clouds.mailer as MailerCloud;
 const tickets = (world: Office) => Object.values(world.state.tickets);
+// Written here, not imported from the domain: a law that reused the code it checks would
+// change with it, and a defect there would go unnoticed.
+const holdsSeat = (ticket: Ticket): boolean => ['pending', 'confirmed', 'refunding'].includes(ticket.status);
 
 export const laws = [
   defineLaw<BoxOffice>({

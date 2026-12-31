@@ -1,6 +1,10 @@
 from crux import law
 
-from domain.tickets import holds_seat
+
+# Written here, not imported from the domain: a law that reused the code it checks would
+# change with it, and a defect there would go unnoticed.
+def holds_seat(ticket):
+    return ticket["status"] in ("pending", "confirmed", "refunding")
 
 
 def tickets(world):

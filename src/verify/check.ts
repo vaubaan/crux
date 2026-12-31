@@ -24,6 +24,14 @@ export interface CheckResult {
 
 const pct = (value: number): string => `${Math.round(value * 100)}%`;
 
+/**
+ * What deserves a look without failing a gate. A law that uses pure code checks the code
+ * with itself: a mutant there bends the code and the law the same way.
+ */
+export function warnings(result: Pick<CheckResult, 'containment'>): string[] {
+  return (result.containment?.lawImports ?? []).map((entry) => `${entry}: a mutant there changes the code and the law together. Write the check in the law itself.`);
+}
+
 /** A place in a source file of the project. */
 export interface Location {
   readonly file: string;

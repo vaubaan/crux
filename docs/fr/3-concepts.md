@@ -69,6 +69,7 @@ Une application est un ensemble d'actions. Chaque action traverse les mêmes qua
 - Les défauts sont compilés une seule fois dans le code, chacun derrière un interrupteur : en essayer des centaines ne demande aucune recompilation.
 - Un défaut est **détecté** quand une loi est violée ou que le code plante. Il est **non détecté** quand la suite des résultats, effets, logs ou états diffère de l'exécution d'origine alors que toutes les lois tiennent. Il est **sans effet** quand rien d'observable ne diffère.
 - Seul le code réellement exécuté est muté ; le reste apparaît comme un manque de couverture.
+- **Une loi écrit sa propre vérification.** Une loi qui appelle une fonction de la zone pure change avec elle : un défaut dans cette fonction tord le code et la loi de la même façon, et passe inaperçu. `crux check` et `crux pr` le signalent (`law-uses-pure`) sans faire échouer de porte. Importer des types ne pose pas de problème : un type ne porte aucun défaut. En Python et en Rust, un nom en `CamelCase` est pris pour un type.
 - Chaque question ouverte porte une empreinte qui survit aux déplacements de lignes. La lister sous `accept` dans `crux.config.json`, avec une raison, la retire du score.
 - Le score est relatif. Sa valeur absolue dépend des opérateurs ; c'est son évolution entre deux commits que le verdict utilise.
 

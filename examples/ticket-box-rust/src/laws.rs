@@ -1,13 +1,15 @@
 //! What must always be true. Each law is one plain sentence and a short check.
 
 use crate::clouds::{mailer::contract::MailerCloud, payments::contract::PaymentsCloud};
-use crate::domain::tickets::{holds_seat, BoxOffice, Status};
+use crate::domain::tickets::{BoxOffice, Status};
 use crux::{Law, When, World};
 
 type Office = World<BoxOffice>;
 
+// Written here, not imported from the domain: a law that reused the code it checks would
+// change with it, and a defect there would go unnoticed.
 fn held(world: &Office) -> usize {
-    world.state.tickets.values().filter(|ticket| holds_seat(ticket)).count()
+    world.state.tickets.values().filter(|ticket| matches!(ticket.status, Status::Pending | Status::Confirmed | Status::Refunding)).count()
 }
 
 fn no_overselling(world: &Office) -> Result<(), String> {

@@ -13,7 +13,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { containedGate, runCheck, uncoveredStatements, type CheckResult, type Gate, type Location } from './check.js';
+import { containedGate, runCheck, uncoveredStatements, warnings, type CheckResult, type Gate, type Location } from './check.js';
 import { cacheDir } from './rust.js';
 import type { MutantReport, RunnerReport } from './protocol.js';
 import { classify, loadConfig, normalize, parseConfig, strictest, ZONE_ROUTE, type CruxConfig, type Route, type Zone } from './zones.js';
@@ -69,6 +69,8 @@ export interface Evidence {
   readonly questions: MutantReport[];
   /** Questions that did not exist on the base. */
   readonly newQuestions: string[];
+  /** What deserves a look in the head without changing the verdict: a law that uses pure code. */
+  readonly warnings: string[];
   readonly policy: { matrix: RunnerReport['matrix']; changes: { action: string; persona: string; base: string; head: string }[] };
   readonly app: RunnerReport['app'];
   readonly ms: number;
@@ -478,6 +480,13 @@ export function runPr(opts: { projectDir: string; base: string; mutation?: boole
   if (newQuestions.length > 0) {
     reasons.push({ en: `${newQuestions.length} new behavior(s) no law covers.`, fr: `${newQuestions.length} nouveau(x) comportement(s) qu'aucune loi ne couvre.` });
   }
+  const warned = warnings(head);
+  for (const entry of head.containment?.lawImports ?? []) {
+    reasons.push({
+      en: `Warning: ${entry}. A mutant there changes the code and the law together.`,
+      fr: `Attention : ${entry.replace(' uses the module ', ' utilise le module ').replace(' uses ', ' utilise ').replace(' from ', ' de ')}. Un mutant y change le code et la loi ensemble.`,
+    });
+  }
   if (files.length === 0) reasons.push({ en: 'No file changed.', fr: 'Aucun fichier modifié.' });
   if (!simulated && files.length > 0) {
     reasons.push({
@@ -510,6 +519,7 @@ export function runPr(opts: { projectDir: string; base: string; mutation?: boole
     strengthened,
     questions,
     newQuestions,
+    warnings: warned,
     policy: { matrix: headMatrix, changes },
     app: head.report.app,
     ms: Date.now() - started,

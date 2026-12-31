@@ -25,7 +25,7 @@ npx crux check
   ok   deterministic  replaying a seed gives the same run
   ok   not-vacuous    every law was evaluated and every action succeeded at least once
   ok   coverage       100% of pure statements ran (64/64), minimum 80%
-  ok   score          constraint score 79%, minimum 60% (57 caught, 15 not caught, 4 without effect)
+  ok   score          constraint score 82%, minimum 60% (59 caught, 13 not caught, 4 without effect)
   ok   contained      no code outside the container reaches the logic directly; source lines: 36% verified, 58% rules and simulation, 6% edge, 0% outside every zone
 ```
 
@@ -40,7 +40,7 @@ npx crux pr --base main --lang fr
 ```text
 Verdict: AUTO   (base cbfca5f9c0cd, rules from base, 7805 ms)
   - Comportement identique à la base sur 150 exécutions, et chaque ligne modifiée a été exécutée.
-  score 79% (base 79%) · coverage 100% · behavior identical · changed lines run 2/2
+  score 82% (base 82%) · coverage 100% · behavior identical · changed lines run 2/2
   report: crux-out/report.html
 ```
 

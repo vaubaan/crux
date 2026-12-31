@@ -33,9 +33,9 @@ Ajoutez `--stack python` ou `--stack rust` à `crux init`. Vous obtenez la même
 
 | | Couverture | Score de contrainte | Questions ouvertes |
 |---|---|---|---|
-| TypeScript | 100 % (64/64) | 79 % | 15 |
-| Python | 98 % (56/57) | 86 % | 11 |
-| Rust | 90 % (76/84) | 79 % | 13 |
+| TypeScript | 100 % (64/64) | 82 % | 13 |
+| Python | 98 % (56/57) | 87 % | 10 |
+| Rust | 90 % (76/84) | 83 % | 11 |
 
 Python demande `python3` dans le PATH. Rust demande cargo et la cible `wasm32-unknown-unknown` ; la première vérification compile le projet et dure plus longtemps.
 
@@ -54,7 +54,7 @@ npx crux check
   ok   deterministic  replaying a seed gives the same run
   ok   not-vacuous    every law was evaluated and every action succeeded at least once
   ok   coverage       100% of pure statements ran (64/64), minimum 80%
-  ok   score          constraint score 79%, minimum 60% (57 caught, 15 not caught, 4 without effect)
+  ok   score          constraint score 82%, minimum 60% (59 caught, 13 not caught, 4 without effect)
   ok   contained      no code outside the container reaches the logic directly; source lines: 36% verified, 58% rules and simulation, 6% edge, 0% outside every zone
 ```
 
@@ -66,7 +66,7 @@ Huit portes, chacune un oui ou un non. Les deux dernières sont les plus intére
 npx crux questions
 ```
 
-Crux a cassé le code 76 fois. 57 fois, une loi l'a remarqué. 15 fois, le comportement a changé sans qu'aucune loi ne dise rien. Chacun de ces cas est affiché avec l'exécution exacte où il se produit :
+Crux a cassé le code 76 fois. 59 fois, une loi l'a remarqué. 13 fois, le comportement a changé sans qu'aucune loi ne dise rien. Chacun de ces cas est affiché avec l'exécution exacte où il se produit :
 
 ```text
 [c48616d7] src/actions/payment.ts:62
@@ -105,10 +105,10 @@ npx crux pr --base main --lang fr
 ```text
 Verdict: HUMAN   (base cbfca5f9c0cd, rules from base, 7933 ms)
   - 1 fichier(s) modifié(s) définissent lois, permissions, contrats ou câblage (zone spec) : un humain décide.
-  score 81% (base 79%) · coverage 100% · behavior identical · changed lines run 0/0
+  score 83% (base 82%) · coverage 100% · behavior identical · changed lines run 0/0
 ```
 
-Le score passe de 79 % à 81 %, et le verdict est **human** : une loi a changé, une personne l'approuve. Validez (`git commit -am "law: refunds leave a trace"`) et continuez.
+Le score passe de 82 % à 83 %, et le verdict est **human** : une loi a changé, une personne l'approuve. Validez (`git commit -am "law: refunds leave a trace"`) et continuez.
 
 <details>
 <summary><strong>Certaines questions méritent « oui, c'est très bien ainsi »</strong></summary>

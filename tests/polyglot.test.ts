@@ -14,6 +14,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { runCheck, type CheckResult } from '../src/verify/check.js';
 import { runPr } from '../src/verify/pr.js';
+import { containment } from '../src/verify/contain.js';
 import { ownUnit } from '../src/verify/rust.js';
 import { loadConfig } from '../src/verify/zones.js';
 import { copyExample, copyRustExample, edit, EXAMPLE, exampleRepo, has, PYTHON_EXAMPLE, RUST_EXAMPLE } from './helpers.js';
@@ -269,6 +270,54 @@ test('Rust: a handler that calls an action directly is reported', { skip: !rust 
   });
   assert.equal(result.ok, false);
   assert.match(failing(result), /contained: .*src\/surface\/start\.rs imports src\/actions\/reserve\.rs \(pure\)/);
+});
+
+// --- a law that uses pure code checks the code with itself ---------------------------------
+// The examples copy the check into the law. Importing the domain helper instead is reported,
+// the same way in the three languages; types are not, since a type carries no mutant.
+const lawUses = (copy: () => string, change: (dir: string) => void): string[] => {
+  const dir = copy();
+  try {
+    change(dir);
+    return containment(dir, loadConfig(dir)).lawImports;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+test('a law that imports a helper from the pure zone is reported in the three languages', { skip: !python }, () => {
+  const none = (dir: string): void => void dir;
+  assert.deepEqual(lawUses(copyExample, none), []);
+  assert.deepEqual(lawUses(() => copyExample(PYTHON_EXAMPLE), none), []);
+  assert.deepEqual(lawUses(copyRustExample, none), [], 'BoxOffice and Status are types: not reported');
+
+  assert.deepEqual(
+    lawUses(copyExample, (dir) => edit(dir, 'src/laws/tickets.ts', "import type { BoxOffice, Ticket } from '../domain/tickets.js';", "import { holdsSeat as fromDomain, type BoxOffice, type Ticket } from '../domain/tickets.js';\nexport const reused = fromDomain;")),
+    ['src/laws/tickets.ts uses holdsSeat from src/domain/tickets.ts (pure)'],
+  );
+  assert.deepEqual(
+    lawUses(() => copyExample(PYTHON_EXAMPLE), (dir) => edit(dir, 'src/laws/tickets.py', 'from crux import law\n', 'from crux import law\nfrom domain import tickets as domain\nfrom domain.tickets import holds_seat as from_domain\n')),
+    ['src/laws/tickets.py uses the module from src/domain/tickets.py (pure)'],
+  );
+  assert.deepEqual(
+    lawUses(copyRustExample, (dir) => edit(dir, 'src/laws.rs', 'use crate::domain::tickets::{BoxOffice, Status};', 'use crate::domain::tickets::{holds_seat, BoxOffice, Status};')),
+    ['src/laws.rs uses holds_seat from src/domain/tickets.rs (pure)'],
+  );
+});
+
+test('crux check prints the warning without failing a gate, and lists it in --json', () => {
+  const dir = copyExample();
+  try {
+    edit(dir, 'src/laws/tickets.ts', "import type { BoxOffice, Ticket } from '../domain/tickets.js';", "import { holdsSeat as fromDomain, type BoxOffice, type Ticket } from '../domain/tickets.js';\nexport const reused = fromDomain;");
+    const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
+    const run = spawnSync(process.execPath, [cli, 'check', dir, '--no-mutation', '--json'], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+    const out = JSON.parse(run.stdout) as { ok: boolean; warnings: string[] };
+    assert.equal(out.ok, true);
+    assert.deepEqual(out.warnings, ['src/laws/tickets.ts uses holdsSeat from src/domain/tickets.ts (pure): a mutant there changes the code and the law together. Write the check in the law itself.']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // --- crux init ----------------------------------------------------------------------------

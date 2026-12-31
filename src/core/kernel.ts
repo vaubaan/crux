@@ -204,7 +204,9 @@ export function dispatch<S>(
   for (const effect of effects) vetEffect(app, effect, action.name);
   const logs = [audit(step.outcome), ...(step.log ?? []).map((record) => mask(record, levels, tainted))];
   const result: DispatchResult<S> = { state: step.state, outcome: step.outcome, denied: false, effects, logs };
-  return step.output === undefined ? result : { ...result, output: clone(step.output) };
+  if (step.output === undefined) return result;
+  canonical(step.output, '$.output'); // plain data only, like Python's and Rust's kernels
+  return { ...result, output: clone(step.output) as Json };
 }
 
 const AUDIT_LEVELS: Record<string, Level> = {

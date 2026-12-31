@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runCheck, uncoveredStatements, type CheckResult } from './verify/check.js';
+import { runCheck, uncoveredStatements, warnings, type CheckResult } from './verify/check.js';
 import { runPr } from './verify/pr.js';
 import { renderReport, type Lang } from './verify/report.js';
 import { classify, loadConfig, ZONE_ROUTE, type CruxConfig } from './verify/zones.js';
@@ -53,6 +53,7 @@ const pct = (value: number | null): string => (value === null ? 'n/a' : `${Math.
 
 function printCheck(result: CheckResult): void {
   for (const gate of result.gates) console.log(`  ${mark(gate.ok)} ${gate.id.padEnd(14)} ${gate.detail}`);
+  for (const warning of warnings(result)) console.log(`  warn law-uses-pure  ${warning}`);
   const survivors = (result.report.mutation?.mutants ?? []).filter((mutant) => mutant.status === 'survived');
   if (survivors.length > 0) console.log(`\n  ${survivors.length} open question(s): run "crux questions" to read them.`);
   console.log(result.ok ? '\nGreen.' : '\nNot green.');
@@ -135,7 +136,7 @@ function main(): number {
 
   if (command === 'check' || command === 'questions') {
     const result = runCheck(dir, tuned(loadConfig(dir), flags), command === 'questions' ? true : mutation);
-    if (flags.json) console.log(JSON.stringify({ ok: result.ok, gates: result.gates, score: result.score, coverage: { ratio: result.coverage, uncovered: uncoveredStatements(result.report) }, mutation: result.report.mutation }, null, 2));
+    if (flags.json) console.log(JSON.stringify({ ok: result.ok, gates: result.gates, score: result.score, coverage: { ratio: result.coverage, uncovered: uncoveredStatements(result.report) }, warnings: warnings(result), mutation: result.report.mutation }, null, 2));
     else if (command === 'questions') printQuestions(result);
     else printCheck(result);
     return result.ok ? 0 : 1;

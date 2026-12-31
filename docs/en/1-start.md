@@ -33,9 +33,9 @@ Add `--stack python` or `--stack rust` to `crux init`. You get the same applicat
 
 | | Coverage | Constraint score | Open questions |
 |---|---|---|---|
-| TypeScript | 100% (64/64) | 79% | 15 |
-| Python | 98% (56/57) | 86% | 11 |
-| Rust | 90% (76/84) | 79% | 13 |
+| TypeScript | 100% (64/64) | 82% | 13 |
+| Python | 98% (56/57) | 87% | 10 |
+| Rust | 90% (76/84) | 83% | 11 |
 
 Python needs `python3` on the PATH. Rust needs cargo and the `wasm32-unknown-unknown` target; the first check compiles the project and takes longer.
 
@@ -54,7 +54,7 @@ npx crux check
   ok   deterministic  replaying a seed gives the same run
   ok   not-vacuous    every law was evaluated and every action succeeded at least once
   ok   coverage       100% of pure statements ran (64/64), minimum 80%
-  ok   score          constraint score 79%, minimum 60% (57 caught, 15 not caught, 4 without effect)
+  ok   score          constraint score 82%, minimum 60% (59 caught, 13 not caught, 4 without effect)
   ok   contained      no code outside the container reaches the logic directly; source lines: 36% verified, 58% rules and simulation, 6% edge, 0% outside every zone
 ```
 
@@ -66,7 +66,7 @@ Eight gates, each a yes or a no. The last two are the interesting ones: `score` 
 npx crux questions
 ```
 
-Crux broke the code 76 times. 57 times a law noticed. 15 times the behavior changed and no law said anything. Each of those is printed with the exact run where it happened:
+Crux broke the code 76 times. 59 times a law noticed. 13 times the behavior changed and no law said anything. Each of those is printed with the exact run where it happened:
 
 ```text
 [c48616d7] src/actions/payment.ts:62
@@ -105,10 +105,10 @@ npx crux pr --base main
 ```text
 Verdict: HUMAN   (base cbfca5f9c0cd, rules from base, 7933 ms)
   - 1 changed file(s) define laws, permissions, contracts or wiring (spec zone): a human decides.
-  score 81% (base 79%) · coverage 100% · behavior identical · changed lines run 0/0
+  score 83% (base 82%) · coverage 100% · behavior identical · changed lines run 0/0
 ```
 
-The score went from 79% to 81%, and the verdict is **human**: a law changed, so a person approves it. Commit it (`git commit -am "law: refunds leave a trace"`) and continue.
+The score went from 82% to 83%, and the verdict is **human**: a law changed, so a person approves it. Commit it (`git commit -am "law: refunds leave a trace"`) and continue.
 
 <details>
 <summary><strong>Some questions deserve "yes, that is fine"</strong></summary>

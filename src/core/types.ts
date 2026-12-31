@@ -56,6 +56,13 @@ export interface Ctx {
   readonly seq: number;
 }
 
+/**
+ * What an action may hand back to its caller: any plain data, of any type, interfaces
+ * included. The kernel checks the value when the action returns (error `not_json`), as the
+ * Python and Rust kernels do: a Date, a Map or a function never reaches the caller.
+ */
+export type Output = string | number | boolean | null | object;
+
 export interface Step<S> {
   readonly state: S;
   /** Short machine-readable result, e.g. "reserved" or "sold_out". */
@@ -63,7 +70,7 @@ export interface Step<S> {
   readonly effects?: readonly Effect[];
   readonly log?: readonly JsonObject[];
   /** Data handed back to the caller: an identifier just created, the rows of a read. */
-  readonly output?: Json;
+  readonly output?: Output | undefined;
 }
 
 export interface ActionDef<S> {

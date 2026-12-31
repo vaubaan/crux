@@ -41,7 +41,17 @@ struct Out {
     denied: Vec<String>,
     /// Code outside the container that reaches the logic directly.
     bypass: Vec<String>,
+    /// Items a spec file uses from the pure zone. The verifier keeps those of law files.
+    pure_uses: Vec<PureUse>,
     errors: Vec<String>,
+}
+
+#[derive(Serialize, PartialEq)]
+struct PureUse {
+    file: String,
+    target: String,
+    /// The item named after the module path, or "*" for the module itself.
+    item: String,
 }
 
 #[derive(Serialize)]
@@ -501,7 +511,7 @@ fn file_of<'a>(module: &[String], files: &'a [FileIn]) -> Option<&'a FileIn> {
     files.iter().find(|file| file.path == format!("{base}.rs") || file.path == format!("{base}/mod.rs"))
 }
 
-fn check_uses(file: &FileIn, parsed: &syn::File, files: &[FileIn], denied: &mut Vec<String>, bypass: &mut Vec<String>) {
+fn check_uses(file: &FileIn, parsed: &syn::File, files: &[FileIn], out: &mut Out) {
     let outside = may_import(&file.zone).is_empty();
     let Some(here) = module_of(&file.path) else { return };
     let mut uses = Uses { paths: Vec::new() };
@@ -529,11 +539,19 @@ fn check_uses(file: &FileIn, parsed: &syn::File, files: &[FileIn], denied: &mut 
         }
         base.extend(rest.iter().cloned());
         // The longest prefix that names a file is the module this path reaches into.
-        let target = (1..=base.len()).rev().find_map(|size| file_of(&base[..size], files));
-        let Some(target) = target else { continue };
+        let target = (1..=base.len()).rev().find_map(|size| file_of(&base[..size], files).map(|found| (size, found)));
+        let Some((size, target)) = target else { continue };
         if target.path == file.path {
             continue;
         }
+        if file.zone == "spec" && target.zone == "pure" {
+            let item = base.get(size).cloned().unwrap_or_else(|| "*".to_string());
+            let used = PureUse { file: file.path.clone(), target: target.path.clone(), item };
+            if !out.pure_uses.contains(&used) {
+                out.pure_uses.push(used);
+            }
+        }
+        let (denied, bypass) = (&mut out.denied, &mut out.bypass);
         if outside {
             if target.zone == "pure" || target.zone == "sim" {
                 let message = format!("{} uses {} ({})", file.path, target.path, target.zone);
@@ -570,7 +588,7 @@ pub fn run(job: &str) -> String {
         let simulated = !may_import(&file.zone).is_empty();
         if !simulated {
             if let Ok(parsed) = syn::parse_file(&file.source) {
-                check_uses(file, &parsed, &job.files, &mut out.denied, &mut out.bypass);
+                check_uses(file, &parsed, &job.files, &mut out);
             }
             out.files.push(FileOut { path: file.path.clone(), source: file.source.clone() });
             continue;
@@ -586,7 +604,7 @@ pub fn run(job: &str) -> String {
         if let Ok(tokens) = file.source.parse::<TokenStream>() {
             scan(tokens, &file.path, &mut out.violations);
         }
-        check_uses(file, &parsed, &job.files, &mut out.denied, &mut out.bypass);
+        check_uses(file, &parsed, &job.files, &mut out);
         if file.zone == "pure" {
             let mut pass = Pass {
                 file: &file.path,

@@ -18,7 +18,7 @@
 
 Les règles de `crux pr` viennent de la base. Un changement peut tout de même relever ces réglages dans son propre `crux.config.json` : `simulation.seeds`, `simulation.steps`, `mutation.seeds`, `mutation.budgetMs`, `gates.minScore`, `gates.minCoverage`. La plus grande valeur est retenue, pour la base comme pour la tête, et listée dans `strengthened`. Une valeur plus basse dans la tête est ignorée. `simulation.faultRate` vient toujours de la base : plus de pannes atteignent moins souvent les chemins ordinaires, ce n'est donc pas simplement plus fort.
 
-`crux check --json` donne `coverage` sous la forme `{ ratio, uncovered }`, où `uncovered` liste les instructions pure jamais exécutées sous la forme `{ file, line }`.
+`crux check --json` donne `coverage` sous la forme `{ ratio, uncovered }`, où `uncovered` liste les instructions pure jamais exécutées sous la forme `{ file, line }`, et `warnings`, les phrases affichées après les portes en lignes `warn`. Aujourd'hui, elles signalent une loi qui utilise du code de la zone pure ; elles ne font jamais échouer une porte.
 
 | Le projet est en | La machine doit aussi avoir | Réglage |
 |---|---|---|
@@ -82,7 +82,7 @@ Tout s'importe depuis `@vaubaan/crux`. `@vaubaan/crux/runtime` porte la même AP
 
 ```ts
 defineApp<S>({ name, tenant, init, actions, policy, personas, open?, clouds, fields?, laws })
-defineAction<S>({ name, about, run: (state, input, ctx) => ({ state, outcome, effects?, log?, output? }) })
+defineAction<S>({ name, about, run: (state, input, ctx) => ({ state, outcome, effects?, log?, output? }) })   // output : toute donnée simple, types interface compris ; vérifiée au retour de l'action (not_json)
 defineCloud({ name, about, ops, fields })          // fields: public | internal | pii | secret
 defineLaw<S>({ id, statement, when: 'always' | 'settled', check: (world) => true | 'pourquoi non' })
 defineFake<C>({ init, handle: (cloud, effect) => ({ cloud, result?, error?, events? }) })
@@ -174,6 +174,7 @@ Les défauts ne sont placés que dans les fonctions des fichiers de la zone pure
 | `coverage` | Taux `head` et `base` ; `uncovered.head` et `uncovered.base`, les instructions jamais exécutées ; `lost`, les instructions exécutées sur la base qui ne le sont plus, à leur ligne dans la tête |
 | `strengthened` | Réglages relevés par le changement, avec les valeurs de la base et de la tête ; les deux côtés ont tourné avec |
 | `questions`, `newQuestions` | Questions ouvertes avec leur exécution témoin ; empreintes absentes de la base |
+| `warnings` | Ce qui mérite un regard dans la tête sans changer le verdict, comme dans `crux check --json` ; chacun est aussi une raison |
 | `policy` | La matrice « qui peut faire quoi » et ses changements |
 | `rulesFrom` | `base`, ou `head` quand la base n'a pas encore de configuration |
 | `simulated`, `baseCached` | La simulation a-t-elle été relancée ; le résultat de la base vient-il du cache |

@@ -80,3 +80,28 @@ test('the policy matrix always includes the built-in attackers, all denied', () 
     assert.notEqual(matrix.cells.bump![attacker], 'allow');
   }
 });
+
+// An action may hand back a value typed by an interface, in some branches only: TypeScript
+// accepts it without a Step<S> annotation (this file is compiled by the build), and the
+// kernel checks at run time that the value is plain data.
+interface Row { readonly id: string; readonly seats: number }
+interface Hall { rows: Row[] }
+const find = defineAction<Hall>({
+  name: 'row.find',
+  about: 'find a row',
+  run: (hall, input: { id: string; stamp?: boolean }) => {
+    const row = hall.rows.find((candidate) => candidate.id === input.id);
+    if (!row) return { state: hall, outcome: 'missing' };
+    if (input.stamp) return { state: hall, outcome: 'found', output: { row, at: new Date(0) } };
+    return { state: hall, outcome: 'found', output: row };
+  },
+});
+
+test('output may be typed by an interface, and only plain data reaches the caller', () => {
+  const app = defineApp<Hall>({ name: 'hall', tenant: 'acme', init: () => ({ rows: [{ id: 'r1', seats: 3 }] }), actions: [find], policy: () => ({ allow: true, reason: 'ok' }), personas: {}, clouds: [], laws: [] });
+  const who: Principal = { kind: 'user', id: 'u1', tenant: 'acme' };
+  const clock = { now: 0, seq: 0 };
+  assert.deepEqual(dispatch(app, app.init(), { action: 'row.find', input: { id: 'r1' }, who }, clock).output, { id: 'r1', seats: 3 });
+  assert.equal(dispatch(app, app.init(), { action: 'row.find', input: { id: 'r9' }, who }, clock).output, undefined);
+  assert.throws(() => dispatch(app, app.init(), { action: 'row.find', input: { id: 'r1', stamp: true }, who }, clock), /not_json|Non-plain object at \$\.output\.at/);
+});

@@ -69,6 +69,7 @@ An application is a set of actions. Every action goes through the same four stag
 - Defects are compiled into the code once, each behind a switch, so trying hundreds of them needs no rebuild.
 - A defect is **caught** when a law breaks or the code crashes. It is **not caught** when the sequence of outcomes, effects, logs or states differs from the original run while every law holds. It has **no effect** when nothing observable differs.
 - Only code that actually ran is mutated; the rest shows up as missing coverage instead.
+- **A law writes its own check.** A law that calls a helper from the pure zone changes with it: a defect in the helper bends the code and the law the same way, and goes unnoticed. `crux check` and `crux pr` warn about it (`law-uses-pure`) without failing a gate. Importing types is fine: a type carries no defect. In Python and Rust, a `CamelCase` name is taken for a type.
 - Each open question has a fingerprint that survives line moves. Listing it under `accept` in `crux.config.json`, with a reason, takes it out of the score.
 - The score is relative. Its absolute value depends on the operators; its movement between two commits is what the verdict uses.
 

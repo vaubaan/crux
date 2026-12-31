@@ -39,6 +39,7 @@ interface InstrumentOutput {
   violations: { what: string; file: string; line: number }[];
   denied: string[];
   bypass?: string[];
+  pure_uses?: { file: string; target: string; item: string }[];
   errors: string[];
 }
 
@@ -145,14 +146,15 @@ export function ownUnit(manifest: string, tag: string): string {
   return manifest.slice(0, start) + tagged + manifest.slice(end);
 }
 
-/** Static pass only: which files outside the container reach the logic directly. */
-export function instrumentRust(root: string, config: CruxConfig, files: string[]): string[] {
+/** Static pass only: which files outside the container reach the logic directly, and what spec files use from the pure zone. */
+export function instrumentRust(root: string, config: CruxConfig, files: string[]): { bypass: string[]; pureUses: { file: string; target: string; item: string }[] } {
   const instrument = loadInstrumenter();
-  if (typeof instrument === 'string') return [];
+  if (typeof instrument === 'string') return { bypass: [], pureUses: [] };
   const sources = files
     .filter((file) => file.startsWith('src/') && file.endsWith('.rs'))
     .map((file) => ({ path: file, zone: classify(config, file), source: fs.readFileSync(path.join(root, file), 'utf8') }));
-  return instrument({ files: sources, mutate: false, disabled: [] }).bypass ?? [];
+  const out = instrument({ files: sources, mutate: false, disabled: [] });
+  return { bypass: out.bypass ?? [], pureUses: out.pure_uses ?? [] };
 }
 
 export function buildRust(root: string, config: CruxConfig, mutation: boolean): RustBuild {

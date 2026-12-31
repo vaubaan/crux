@@ -18,7 +18,7 @@
 
 The rules of `crux pr` come from the base. A change may still raise these settings in its own `crux.config.json`: `simulation.seeds`, `simulation.steps`, `mutation.seeds`, `mutation.budgetMs`, `gates.minScore`, `gates.minCoverage`. The larger value is used, for the base and the head alike, and listed in `strengthened`. A lower value in the head is ignored. `simulation.faultRate` always comes from the base: more faults reach the ordinary paths less often, so it is not simply stronger.
 
-`crux check --json` gives `coverage` as `{ ratio, uncovered }`, where `uncovered` lists the pure statements that never ran as `{ file, line }`.
+`crux check --json` gives `coverage` as `{ ratio, uncovered }`, where `uncovered` lists the pure statements that never ran as `{ file, line }`, and `warnings`, the sentences printed after the gates as `warn` lines. Today they report a law that uses code from the pure zone; they never fail a gate.
 
 | The project is in | The machine also needs | Setting |
 |---|---|---|
@@ -82,7 +82,7 @@ Everything is imported from `@vaubaan/crux`. `@vaubaan/crux/runtime` holds the s
 
 ```ts
 defineApp<S>({ name, tenant, init, actions, policy, personas, open?, clouds, fields?, laws })
-defineAction<S>({ name, about, run: (state, input, ctx) => ({ state, outcome, effects?, log?, output? }) })
+defineAction<S>({ name, about, run: (state, input, ctx) => ({ state, outcome, effects?, log?, output? }) })   // output: any plain data, interface types included; checked when the action returns (not_json)
 defineCloud({ name, about, ops, fields })          // fields: public | internal | pii | secret
 defineLaw<S>({ id, statement, when: 'always' | 'settled', check: (world) => true | 'why not' })
 defineFake<C>({ init, handle: (cloud, effect) => ({ cloud, result?, error?, events? }) })
@@ -174,6 +174,7 @@ Defects are placed only inside functions of pure-zone files. Loops carry an iter
 | `coverage` | `head` and `base` ratios; `uncovered.head` and `uncovered.base`, the statements that never ran; `lost`, the statements that ran on the base and no longer run, at their head line |
 | `strengthened` | Settings the change raised, with the base and head values; both sides ran with them |
 | `questions`, `newQuestions` | Open questions with their witness run; fingerprints absent from the base |
+| `warnings` | What deserves a look in the head without changing the verdict, as in `crux check --json`; each one is also a reason |
 | `policy` | The who-may-do-what matrix and its changes |
 | `rulesFrom` | `base`, or `head` when the base has no configuration yet |
 | `simulated`, `baseCached` | Whether the simulation was run again; whether the base result came from the cache |
