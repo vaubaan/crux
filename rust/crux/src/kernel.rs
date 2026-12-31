@@ -196,6 +196,11 @@ pub fn dispatch<S: Serialize + DeserializeOwned>(app: &App<S>, state: Value, com
 }
 
 /// Principals every app is tested against, whatever its own personas are.
+/// The first outside part that differs between two states, if any.
+pub fn changed_outside<S>(app: &App<S>, before: &Value, after: &Value) -> Option<&'static str> {
+    app.outside.iter().map(|(part, _)| *part).find(|part| before.get(part) != after.get(part))
+}
+
 pub fn builtin_adversaries(tenant: &str) -> Vec<(String, Principal)> {
     vec![
         ("!anonymous".into(), Principal::new("anonymous", "anon")),

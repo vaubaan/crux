@@ -55,7 +55,8 @@ An application is a set of actions. Every action goes through the same four stag
 - **A fake may fail on purpose.** It returns `error: 'why'` instead of a result, and the reply action receives status `error` with that text. Model a provider that is down for some key, and the path where your code gives up is reached in every run, not by luck.
 - **"Settled" is decided by the engine**: nothing in flight, and the state no longer changes after running your `settle` jobs. A system that never becomes quiet fails the built-in law `crux/settles`.
 - `always` laws run after every step. `settled` laws run each time the system settles and at the end of every run.
-- Built-in laws: `crux/no-crash`, `crux/no-leak` (a sensitive value in a log or in a non-sensitive field of an effect), `crux/settles`, `crux/pure`.
+- **Facts another flow owns** are declared under `outside` in the app, and change only through the sim's `environment`: candidate changes the engine draws with the scenarios, skipping those that would change nothing. An environment change is a step laws see, not an action: no policy, no fault, no mutant, and never while the system settles. See [Facts another flow still owns](2-adopt.md#outside).
+- Built-in laws: `crux/no-crash`, `crux/no-leak` (a sensitive value in a log or in a non-sensitive field of an effect), `crux/settles`, `crux/pure`, `crux/outside-untouched` (an action changed a part the app declares under `outside`).
 
 </details>
 

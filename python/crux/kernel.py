@@ -159,6 +159,17 @@ def dispatch(app: App, state, command, clock):
     return done
 
 
+def changed_outside(app: App, before, after):
+    """The first outside part that differs between two states, or None."""
+    def read(state, part):
+        return json.dumps(state.get(part), sort_keys=True, separators=(",", ":"))
+
+    for part in app.outside:
+        if read(before, part) != read(after, part):
+            return part
+    return None
+
+
 def builtin_adversaries(tenant: str):
     return {
         "!anonymous": {"kind": "anonymous", "id": "anon"},

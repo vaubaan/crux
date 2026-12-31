@@ -28,5 +28,6 @@ pub fn app() -> App<BoxOffice> {
             ("cardToken", Level::Secret),
         ],
         laws: laws(),
+        outside: vec![],
     }
 }

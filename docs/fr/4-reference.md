@@ -81,15 +81,16 @@ Zones par défaut, testées dans cet ordre :
 Tout s'importe depuis `@vaubaan/crux`. `@vaubaan/crux/runtime` porte la même API sans la simulation (`defineFake`, `defineSim`, `runSim`, `seededRng`, `BUILTIN_LAWS`, `checkStore`) et n'importe aucun module Node : utilisez-le dans le code empaqueté pour une fonction Edge, Deno ou un navigateur.
 
 ```ts
-defineApp<S>({ name, tenant, init, actions, policy, personas, open?, clouds, fields?, laws })
+defineApp<S>({ name, tenant, init, actions, policy, personas, open?, clouds, fields?, laws, outside? })
 defineAction<S>({ name, about, run: (state, input, ctx) => ({ state, outcome, effects?, log?, output? }) })   // output : toute donnée simple, types interface compris ; vérifiée au retour de l'action (not_json)
 defineCloud({ name, about, ops, fields })          // fields: public | internal | pii | secret
 defineLaw<S>({ id, statement, when: 'always' | 'settled', check: (world) => true | 'pourquoi non' })
 defineFake<C>({ init, handle: (cloud, effect) => ({ cloud, result?, error?, events? }) })
-defineSim({ app, fakes, scenarios: (world) => Candidate[], settle?: (world) => Candidate[] })
+defineSim({ app, fakes, scenarios: (world) => Candidate[], settle?: (world) => Candidate[], environment?: (world) => Change[] })
 createRuntime(app, { adapters, store, log?, now?, timeoutMs?, timeouts? })   // production : { dispatch(command), query(command), recover() }; dispatch → { outcome, denied, output?, replies? }
 // Store<S> : { transact(step) } où step(saved | undefined) renvoie { save?, value }, et saved vaut { state, outbox, seq }
-checkStore(sim, (seed) => store, { seeds?, steps?, faultRate? })   // tests : { states, issues: [{ seed, step, where, wrote, read }] }
+checkStore(sim, (seed) => store, { seeds?, steps?, faultRate?, prepare? })   // tests : { states, issues: [{ seed, step, where, wrote, read }] }
+// prepare({ seed, step, state, outside }) : attendu avant le transact qui écrit exactement `state`, sans autre écriture entre les deux
 ```
 
 | Type | Champs |
@@ -101,6 +102,8 @@ checkStore(sim, (seed) => store, { seeds?, steps?, faultRate? })   // tests : { 
 | `World` | `state`, `clouds`, `logs`, `now`, `last?`, `prev?` (l'état avant `last`), `history` (toutes les commandes de l'exécution, de la plus ancienne à la plus récente, `last` comprise : réponses, événements et commandes refusées aussi ; les entrées ne sont pas masquées) |
 | `World.last`, chaque entrée de `World.history` | `action`, `input`, `who`, `tenant`, `outcome`, `denied`, `changed`, `output?` |
 | `Candidate` | `action`, `input?`, `as` (un principal), `tenant?`, `label?` |
+| `Change` | `label`, `part` (une clé de `outside`), `value` (sa nouvelle valeur, en JSON simple) |
+| `outside` | Les clés de premier niveau de l'état qu'un autre flux possède, chacune avec une phrase qui dit qui. Aucune action ne peut les changer : `crux/outside-untouched` en simulation, `CruxError('outside_part_changed')` dans le runtime |
 
 Les identifiants de loi commençant par `crux/` sont réservés.
 
@@ -108,12 +111,12 @@ Les identifiants de loi commençant par `crux/` sont réservés.
 <summary><strong>Python</strong> — <code>from crux import ...</code></summary>
 
 ```python
-define_app(name=, tenant=, init=, actions=, policy=, personas=, open=, clouds=, fields=, laws=)
+define_app(name=, tenant=, init=, actions=, policy=, personas=, open=, clouds=, fields=, laws=, outside=)
 @action("ticket.reserve", "Reserve a seat")      # def reserve(state, input, ctx): return step(state, "reserved", effects=[...], output=...)
 define_cloud(name=, about=, ops=, fields=)
 @law("no-overselling", "We never hold more seats than the venue has.")   # def check(world): return True or "why not"
 define_fake(init=, handle=)                      # handle(cloud, effect) -> {"cloud": ..., "result": ..., "error": ..., "events": [...]}
-define_sim(app=, fakes=, scenarios=, settle=)    # le module sim l'expose sous le nom `sim`
+define_sim(app=, fakes=, scenarios=, settle=, environment=)    # le module sim l'expose sous le nom `sim` ; environment(world) renvoie des éléments change(label, part, value)
 create_runtime(app, adapters, store=None, log=None, now=None)   # production: .dispatch(command), .query(command), .recover()
 ```
 
@@ -125,13 +128,14 @@ L'état, les principaux, les effets et les étapes sont des dicts et des listes 
 <summary><strong>Rust</strong> — <code>use crux::...</code></summary>
 
 ```rust
-App { name, tenant, init, actions, policy, personas, open, clouds, fields, laws }
+App { name, tenant, init, actions, policy, personas, open, clouds, fields, laws, outside }   // outside : vec![(partie, "qui la possède")], vec![] s'il n'y en a pas
 Action { name, about, run }        // fn run(state: S, input: Value, ctx: &Ctx) -> Step<S>
 Step::new(state, "reserved").effects(vec![...]).output(json!({ ... }))
 Effect::new("payments", "charge", key, json!({ ... })).reply("payment.settled")
 Law { id, statement, when: When::Always | When::Settled, check }   // fn(&World<S>) -> Result<(), String>
 Fake::new(init, handle)            // un modèle typé du fournisseur ; FakeReply::new(cloud).result(...) ou .error("pourquoi")
-Sim { app, fakes, scenarios, settle }
+Sim { app, fakes, scenarios, settle, environment }   // environment : fn(&World<S>) -> Vec<Change>, |_| vec![] s'il n'y en a pas
+Change::new("carol joins", "members", value)
 crux::export!(crate::sim::sim);    // une fois, dans src/lib.rs
 create_runtime(app, adapters, store, now)   // production: .dispatch(command), .query(command), .recover()
 ```

@@ -53,6 +53,8 @@ export interface RunnerReport {
     seeds: number;
     stepsRun: number;
     faults: Record<string, number>;
+    /** Environment changes applied, per outside part. */
+    environment?: Record<string, number>;
     lawEvals: Record<string, number>;
     actions: Record<string, { applied: number; denied: number }>;
     failures: Failure[];

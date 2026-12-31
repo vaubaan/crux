@@ -127,7 +127,54 @@ C'est une esquisse pour PostgreSQL, pas du code exécuté par la suite de tests.
 - **Choisir la clé.** La clé du stockage est votre frontière de cohérence. Doit tenir dans un seul état tout ce qu'une action lit et écrit d'un seul geste, et tout ce qu'une même loi mentionne : la simulation ne voit qu'un état, et une loi ne dit rien entre deux clés. Prenez la plus petite unité qui contient vos invariants. Une clé trop large coûte de la contention (un écrivain à la fois) et un état lourd. Entre deux clés, il n'y a qu'un effet dont l'adapter appelle l'autre runtime : cohérence à terme, aucune loi commune.
 - **Garder les gros contenus hors de l'état.** L'état est chargé, copié et comparé à chaque commande et à chaque pas de simulation. Mettez-y des références (empreintes, numéros, tailles) et laissez les contenus aux adapters ; dans les faux clouds, un petit substitut par empreinte suffit.
 - **Un état projeté depuis vos tables.** `saved` n'a pas à être un blob : vous pouvez le reconstruire depuis un schéma relationnel et y réécrire le résultat, tant que le verrou, la lecture et l'écriture sont dans la même transaction, et que relire après écriture redonne exactement l'état décidé par le noyau. Testez cet aller-retour sur des états issus de la simulation. Cette projection est du code edge : Crux ne la vérifie pas. Une contrainte SQL qui rejette une écriture est un bug à traiter (une loi manque, ou la projection diverge), pas un cas normal.
-- **Vérifier votre stockage.** `checkStore(sim, makeStore)` prend les états qu'une simulation traverse réellement, écrit chacun dans votre stockage, le relit et compare. Lancez-le dans vos propres tests, contre la vraie base, avec un stockage vide par exécution : `const { issues } = await checkStore(sim, (seed) => storeFor(sql, `test-${seed}`))`. Chaque écart indique le chemin fautif (`state.tickets.t1.price`), et une contrainte SQL qui refuse une écriture y apparaît aussi. Disponible en TypeScript.
+- **Vérifier votre stockage.** `checkStore(sim, makeStore)` prend les états qu'une simulation traverse réellement, écrit chacun dans votre stockage, le relit et compare. Lancez-le dans vos propres tests, contre la vraie base, avec un stockage vide par exécution : `const { issues } = await checkStore(sim, (seed) => storeFor(sql, `test-${seed}`))`. Chaque écart indique le chemin fautif (`state.tickets.t1.price`), et une contrainte SQL qui refuse une écriture y apparaît aussi. Une app qui a des [parties extérieures](#outside) passe aussi `prepare`. Disponible en TypeScript.
+
+</details>
+
+<a id="outside"></a>
+<details>
+<summary><strong>Des faits qu'un autre flux possède encore</strong></summary>
+
+Quand vous migrez un flux à la fois, son état peut contenir des faits qu'un flux pas encore migré possède : les membres d'une équipe, rechargés depuis les tables des accès à chaque transaction. Déclarez ces clés de premier niveau sous `outside` dans l'app, avec une phrase qui dit qui possède chacune :
+
+```ts
+defineApp<State>({
+  ...,
+  outside: { members: 'Membres du pipeline, possédés par le flux des accès tant qu’il n’est pas migré.' },
+});
+```
+
+- **Aucune action ne peut les changer.** La simulation le vérifie après chaque étape (loi intégrée `crux/outside-untouched`), et le runtime refuse une telle étape avec `CruxError('outside_part_changed')` sans rien en enregistrer. Le runtime compare l'état qu'une action a reçu avec celui qu'elle a rendu, jamais l'état enregistré avec le chargement suivant : le stockage recharge ces parties à chaque transaction, et elles peuvent changer entre-temps.
+- **La sim les fait changer.** `environment` renvoie des changements candidats, sous forme de données : un `label`, la `part` extérieure, et sa nouvelle `value`. Le moteur les tire avec les scénarios, dans le même lot, et écarte ceux qui ne changeraient rien. Un changement d'environnement n'est pas une action : pas de politique, pas de ligne dans la matrice, pas de panne, pas de mutant. Il ne s'exécute jamais pendant que le système se calme. Il apparaît dans la trace comme `env members: carol leaves`, et dans `world.history` comme l'action `env:<label>` du principal `system:crux:environment`. Sans `environment`, les exécutions restent exactement ce qu'elles étaient.
+
+```ts
+const people = ['alice', 'bob', 'carol'];   // des identifiants fixes, ceux que votre stockage accepte
+defineSim({
+  app, fakes, scenarios, settle,
+  environment: (world) => [
+    ...people.filter((id) => !(id in world.state.members)).map((id) => ({ label: `${id} joins`, part: 'members', value: { ...world.state.members, [id]: emailOf(id) } })),
+    ...people.filter((id) => id in world.state.members).map((id) => ({ label: `${id} leaves`, part: 'members', value: without(world.state.members, id) })),
+  ],
+});
+```
+
+- **Les valeurs viennent de votre sim.** Crux n'en invente jamais : choisissez-les parmi les personas déclarés, avec des identifiants que votre stockage accepte. Une valeur que le stockage refuse apparaît dans `checkStore`, à cette étape.
+- **Une loi sur un fait qui peut désormais changer** le vérifie à l'étape qui compte. « L'auteur d'un dépôt est membre » devient : à l'étape qui enregistre le dépôt (`world.last.action === 'upload'`), l'auteur est dans `world.state.members`. Un retrait ultérieur ne la rend pas fausse. Crux n'exempte pas les étapes d'environnement des lois : ce serait cacher une action qui se fie à une adhésion disparue. Réécrivez ces lois dans la pull request qui ajoute l'environnement : la base exécute ses propres lois, sans environnement.
+- **`checkStore` demande `prepare`.** Votre stockage lit ces parties dans les tables de l'autre flux, le test les y écrit donc d'abord :
+
+  ```ts
+  await checkStore(sim, (seed) => storeFor(seed), {
+    prepare: async ({ seed, step, state, outside }) => {
+      if (outside.members) await writeMembers(seed, outside.members);   // les parties qui ont changé ; toutes pour le premier état
+      await writeStagingRows(seed, state);                               // des lignes qui ne sont pas du tout dans l'état
+    },
+  });
+  ```
+
+  `state` est exactement l'état que le `transact` suivant écrit, et chaque `prepare` est attendu avant ce `transact`, sans autre écriture entre les deux. La comparaison couvre toujours tout l'état, parties extérieures comprises : les relire de travers est aussi un bug. Sans `prepare`, une app qui a des parties extérieures reçoit un problème par exécution. Quand les identifiants sont des clés globales, donnez à chaque exécution un stockage vide : videz les tables à chaque exécution, ou un schéma par graine.
+- **`outside` est un outil de migration.** Une partie en sort le jour où l'app en garde sa propre copie. Ses changements arrivent alors comme Crux modélise le monde extérieur : un événement d'un faux cloud, traité par une action de réponse mutée comme les autres. Cette pull request retire l'entrée de `outside` et les candidats d'environnement, ajoute le faux et l'action, et va à un humain, comme il se doit pour un changement de propriétaire.
+
+Python : `define_app(..., outside={"members": "..."})`, et `define_sim(..., environment=...)` dont la fonction renvoie des éléments `change("carol joins", "members", {...})`. Rust : `App { ..., outside: vec![("members", "...")] }` et `Sim { ..., environment }`, une `fn(&World<S>) -> Vec<Change>` construite avec `Change::new(label, part, value)`. Quand l'app possède tout son état, écrivez `outside: vec![]` et `environment: |_| vec![]`.
 
 </details>
 

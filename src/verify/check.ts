@@ -62,7 +62,7 @@ export function evaluate(report: RunnerReport, config: CruxConfig, mutation: boo
     ok: sim.failures.length === 0,
     detail: failure
       ? `${sim.failures.length} of ${sim.seeds} runs broke a law. First: [${failure.law}] ${failure.reason} (seed ${failure.seed}, step ${failure.step})`
-      : `${sim.seeds} runs, ${sim.stepsRun} steps, ${Object.values(sim.faults).reduce((a, b) => a + b, 0)} injected faults, no law broken`,
+      : `${sim.seeds} runs, ${sim.stepsRun} steps, ${Object.values(sim.faults).reduce((a, b) => a + b, 0)} injected faults${environmentChanges(sim.environment)}, no law broken`,
   });
 
   const purity = report.purity ?? [];
@@ -130,4 +130,10 @@ export function runCheck(projectDir: string, config: CruxConfig, mutation = true
   const { gate, containment: found } = containedGate(projectDir, config);
   const gates = [...result.gates, gate];
   return { ...result, gates, ok: gates.every((entry) => entry.ok), containment: found };
+}
+
+/** ", 12 environment changes" when the outside world moved, nothing otherwise. */
+function environmentChanges(counts: Record<string, number> | undefined): string {
+  const total = Object.values(counts ?? {}).reduce((a, b) => a + b, 0);
+  return total === 0 ? '' : `, ${total} environment change${total === 1 ? '' : 's'}`;
 }

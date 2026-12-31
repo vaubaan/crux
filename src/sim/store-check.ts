@@ -21,6 +21,26 @@ export interface StoreIssue {
   readonly read: string;
 }
 
+/** What `prepare` receives before each write. */
+export interface Prepare<S> {
+  readonly seed: number;
+  /** 1 for the first state of the run, n for the n-th. */
+  readonly step: number;
+  /** The whole state the next `transact` writes, exactly that value. */
+  readonly state: S;
+  /** The outside parts that changed since the previous state, with their new values (all of them for the first state). */
+  readonly outside: Readonly<Record<string, Json>>;
+}
+
+export interface StoreCheckOptions<S> extends Partial<SimOptions> {
+  /**
+   * Writes, before each state, what the store reads from elsewhere: the parts other flows
+   * own (`AppDef.outside`), staging rows. Each call is awaited before the `transact` that
+   * writes `state`, and `checkStore` makes no other write in between.
+   */
+  readonly prepare?: (context: Prepare<S>) => void | Promise<void>;
+}
+
 export interface StoreCheck {
   /** Number of states written and read back. */
   readonly states: number;
@@ -53,14 +73,16 @@ function firstDifference(wrote: unknown, read: unknown, where: string): { where:
 
 /**
  * Writes every state of a few simulated runs to a store and reads it back.
- * `makeStore` must give a new, empty store for each run (a new key is enough).
+ * `makeStore` must give a new, empty store for each run (a new key is enough; with ids
+ * that are global keys, truncate the tables per run, or use one schema per seed).
  * A store that throws (a rejected constraint, for instance) is reported as an issue.
  */
 export async function checkStore<S>(
   sim: SimDef<S>,
   makeStore: (seed: number) => Store<S> | Promise<Store<S>>,
-  opts: Partial<SimOptions> = {},
+  opts: StoreCheckOptions<S> = {},
 ): Promise<StoreCheck> {
+  const parts = Object.keys(sim.app.outside ?? {});
   const runs = new Map<number, Saved<S>[]>();
   runSim(sim, {
     seeds: opts.seeds ?? 10,
@@ -78,14 +100,33 @@ export async function checkStore<S>(
   const issues: StoreIssue[] = [];
   let states = 0;
   for (const [seed, run] of runs) {
+    if (parts.length > 0 && !opts.prepare) {
+      // The store reads these parts from the tables of other flows: without prepare, nothing writes them there.
+      issues.push({ seed, step: 0, where: 'prepare', wrote: 'absent', read: `outside parts need prepare: ${parts.join(', ')}` });
+      continue;
+    }
     const store = await makeStore(seed);
     let step = 0;
+    let previous: Record<string, unknown> | undefined;
+    let phase = 'transact';
     try {
       const initial = await store.transact((saved) => ({ value: saved }));
       if (initial !== undefined) issues.push({ seed, step, where: 'saved', wrote: 'absent', read: short(initial) });
       for (const wrote of run) {
         step++;
         states++;
+        if (opts.prepare) {
+          const now = wrote.state as Record<string, unknown>;
+          const outside: Record<string, Json> = {};
+          for (const part of parts) {
+            const value = (now[part] ?? null) as Json;
+            if (!previous || canonical(previous[part] ?? null) !== canonical(value)) outside[part] = value;
+          }
+          phase = 'prepare';
+          await opts.prepare({ seed, step, state: wrote.state, outside });
+          phase = 'transact';
+          previous = now;
+        }
         await store.transact(() => ({ save: wrote, value: null }));
         const read = await store.transact((saved) => ({ value: saved }));
         const found = firstDifference(wrote as unknown as Json, read as unknown as Json, 'saved');
@@ -95,7 +136,7 @@ export async function checkStore<S>(
         }
       }
     } catch (error) {
-      issues.push({ seed, step, where: 'transact', wrote: 'a state', read: `error: ${error instanceof Error ? error.message : String(error)}` });
+      issues.push({ seed, step, where: phase, wrote: 'a state', read: `error: ${error instanceof Error ? error.message : String(error)}` });
     }
   }
   return { states, issues };

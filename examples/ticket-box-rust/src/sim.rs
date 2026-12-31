@@ -43,5 +43,5 @@ fn settle(_world: &World<BoxOffice>) -> Vec<Candidate> {
 }
 
 pub fn sim() -> Sim<BoxOffice> {
-    Sim { app: app(), fakes: vec![("payments", payments_fake()), ("mailer", mailer_fake())], scenarios, settle }
+    Sim { app: app(), fakes: vec![("payments", payments_fake()), ("mailer", mailer_fake())], scenarios, settle, environment: |_| vec![] }
 }

@@ -48,6 +48,18 @@ class Dying:
 
 
 class RuntimeTest(unittest.TestCase):
+    def test_a_step_that_changes_an_outside_part_is_refused_and_nothing_is_saved(self):
+        import dataclasses
+
+        owned = dataclasses.replace(APP, outside={"status": "Owned by the billing flow."})
+        store = MemoryStore()
+        with self.assertRaises(CruxError) as caught:
+            create_runtime(owned, {}, store).dispatch({"action": "pay", "who": OWNER})
+        self.assertEqual(caught.exception.code, "outside_part_changed")
+        self.assertIn('"status"', str(caught.exception))
+        self.assertIsNone(store.saved, "nothing is written")
+        self.assertEqual(create_runtime(owned, {}, store).dispatch({"action": "status", "who": OWNER})["outcome"], "read")
+
     def test_reply_is_dispatched_and_the_counter_continues(self):
         store = MemoryStore()
         adapters = {"bank": lambda effect: "receipt"}

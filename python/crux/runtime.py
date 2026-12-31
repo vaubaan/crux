@@ -13,6 +13,9 @@ adapter has been called, even when the call failed, since no action would receiv
 failure. The simulation loses such effects too. The runtime logs the loss as
 {"event": "effect_lost", "cloud", "op", "key", "status"}, without the error text, which is not masked.
 
+A step that changes an outside part of the app (`App.outside`) is refused with
+`CruxError("outside_part_changed")`, and nothing of it is saved.
+
 An adapter is a callable `adapter(effect) -> result`; raising means "failed",
 `TimeoutError` means "timeout". Adapters own their timeouts.
 
@@ -21,7 +24,7 @@ What a store saves is one dict: {"state": ..., "outbox": [effects], "seq": int}.
 import threading
 import time
 
-from .kernel import dispatch
+from .kernel import changed_outside, dispatch
 from .model import CruxError
 
 _REPLY_PRINCIPAL = {"kind": "system", "id": "crux:reply"}
@@ -103,6 +106,12 @@ class Runtime:
                 return {**before, "outbox": outbox}, None
             seq = before["seq"] + 1
             result = dispatch(self._app, before["state"], command, {"now": self._now(), "seq": seq})
+            part = changed_outside(self._app, before["state"], result["state"])
+            if part is not None:
+                raise CruxError(
+                    "outside_part_changed",
+                    f'Action "{command["action"]}" changed "{part}", a part owned elsewhere ({self._app.outside[part]}). Nothing was saved.',
+                )
             pending = {item["key"] for item in outbox}
             added = [item for item in result["effects"] if item["key"] not in pending]
             return {"state": result["state"], "outbox": outbox + added, "seq": seq}, result

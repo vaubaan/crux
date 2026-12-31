@@ -141,6 +141,13 @@ export interface AppDef<S> {
   /** Sensitivity of fields that appear in action inputs and logs. */
   readonly fields?: Readonly<Record<string, Level>>;
   readonly laws: readonly LawDef<S>[];
+  /**
+   * Top-level keys of the state that another flow owns, each with one sentence saying who.
+   * No action may change them: the simulation checks it (`crux/outside-untouched`) and the
+   * runtime refuses such a step (`outside_part_changed`). Only the simulation's `environment`
+   * changes them. A part leaves this map the day the app owns a copy of it.
+   */
+  readonly outside?: Readonly<Record<string, string>>;
 }
 
 export interface Command {
@@ -201,5 +208,10 @@ export function defineApp<S>(def: AppDef<S>): AppDef<S> {
   for (const name of def.open ?? []) {
     if (!names.has(name)) throw new CruxError('bad_app', `Open action "${name}" is not declared.`);
   }
-  return brand({ ...def }, 'app');
+  for (const [part, about] of Object.entries(def.outside ?? {})) {
+    if (typeof about !== 'string' || about.trim() === '') {
+      throw new CruxError('bad_app', `Outside part "${part}" needs one sentence saying who owns it.`);
+    }
+  }
+  return brand({ ...def, ...(def.outside ? { outside: Object.freeze({ ...def.outside }) } : {}) }, 'app');
 }

@@ -26,7 +26,9 @@ def describe(sim: Sim):
             "clouds": [{"name": c.name, "about": c.about, "ops": list(c.ops), "fields": dict(c.fields)} for c in app.clouds],
             "fields": dict(app.fields),
             "laws": [{"id": item.id, "statement": item.statement, "when": item.when} for item in app.laws],
+            "outside": dict(app.outside),
         },
+        "environment": sim.environment is not None,
         "init": app.init(),
         "fakes": {cloud.name: sim.fakes[cloud.name].init() for cloud in app.clouds},
     }
@@ -58,6 +60,8 @@ def handle(sim: Sim, request):
         return list(sim.scenarios(_world(request["world"])))
     if op == "settle":
         return list(sim.settle(_world(request["world"]))) if sim.settle else []
+    if op == "environment":
+        return list(sim.environment(_world(request["world"]))) if sim.environment else []
     if op == "guard":
         return guard(app, request["who"], request["action"], request["tenant"])
     if op == "describe":

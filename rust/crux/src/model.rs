@@ -240,6 +240,10 @@ pub struct App<S> {
     /// Sensitivity of fields that appear in action inputs and logs.
     pub fields: Vec<(&'static str, Level)>,
     pub laws: Vec<Law<S>>,
+    /// Top-level keys of the state another flow owns, each with one sentence saying who.
+    /// No action may change them; only the simulation's `environment` does. A part leaves
+    /// this list the day the app owns a copy of it. `vec![]` when the app owns its whole state.
+    pub outside: Vec<(&'static str, &'static str)>,
 }
 
 impl<S> App<S> {
@@ -265,6 +269,11 @@ impl<S> App<S> {
         for name in &self.open {
             if !names.contains(name) {
                 return Err(format!("Open action \"{}\" is not declared.", name));
+            }
+        }
+        for (part, about) in &self.outside {
+            if about.trim().is_empty() {
+                return Err(format!("Outside part \"{part}\" needs one sentence saying who owns it."));
             }
         }
         Ok(())
@@ -296,6 +305,20 @@ impl Candidate {
     pub fn input(mut self, input: Value) -> Self {
         self.input = Some(input);
         self
+    }
+}
+
+/// A change of the outside world: the outside part `part` takes `value`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Change {
+    pub label: String,
+    pub part: String,
+    pub value: Value,
+}
+
+impl Change {
+    pub fn new(label: impl Into<String>, part: &str, value: impl Serialize) -> Self {
+        Change { label: label.into(), part: part.into(), value: serde_json::to_value(value).unwrap_or(Value::Null) }
     }
 }
 
@@ -352,6 +375,8 @@ pub struct Sim<S> {
     pub scenarios: fn(&World<S>) -> Vec<Candidate>,
     /// Background jobs to run while settling (reconcilers, sweepers).
     pub settle: fn(&World<S>) -> Vec<Candidate>,
+    /// How the outside parts of the app may change next. `|_| vec![]` without outside parts.
+    pub environment: fn(&World<S>) -> Vec<Change>,
 }
 
 /// One command for the kernel.

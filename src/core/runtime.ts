@@ -13,8 +13,11 @@
  * adapter has been called, even when the call failed, since no action would receive the
  * failure. The simulation loses such effects too. The runtime logs the loss as
  * `{ event: 'effect_lost', cloud, op, key, status }`, without the error text, which is not masked.
+ *
+ * A step that changes an outside part of the app (`AppDef.outside`) is refused with
+ * `CruxError('outside_part_changed')`, and nothing of it is saved.
  */
-import { canonical, dispatch, type DispatchResult } from './kernel.js';
+import { canonical, changedOutside, dispatch, type DispatchResult } from './kernel.js';
 import { CruxError } from './types.js';
 import type { AppDef, Command, Effect, EffectReply, Json, JsonObject, Principal } from './types.js';
 
@@ -110,6 +113,17 @@ const answer = <S>(result: DispatchResult<S>): Answer =>
 
 const REPLY_PRINCIPAL: Principal = { kind: 'system', id: 'crux:reply' };
 
+/**
+ * An action may not change a part another flow owns. Compared within one dispatch only:
+ * the store reloads such a part on every transaction, and it may change in between.
+ */
+function refuseOutside<S>(app: AppDef<S>, action: string, before: S, after: S): void {
+  const part = changedOutside(app, before, after);
+  if (part !== undefined) {
+    throw new CruxError('outside_part_changed', `Action "${action}" changed "${part}", a part owned elsewhere (${app.outside![part]}). Nothing was saved.`);
+  }
+}
+
 export function createRuntime<S>(app: AppDef<S>, opts: RuntimeOptions<S>): Runtime {
   const clock = opts.now ?? (() => Date.now());
   let tail: Promise<unknown> = Promise.resolve();
@@ -145,6 +159,7 @@ export function createRuntime<S>(app: AppDef<S>, opts: RuntimeOptions<S>): Runti
       if (!command) return { save: { ...before, outbox }, value: undefined };
       const seq = before.seq + 1;
       const step = dispatch(app, before.state, command, { now: clock(), seq });
+      refuseOutside(app, command.action, before.state, step.state);
       const added = step.effects.filter((effect) => outbox.every((pending) => pending.key !== effect.key));
       return { save: { state: step.state, outbox: [...outbox, ...added], seq }, value: step };
     });

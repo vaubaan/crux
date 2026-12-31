@@ -6,7 +6,7 @@
  * defined by the engine (nothing in flight and a state fixpoint), never by the harness.
  */
 import { createHash } from 'node:crypto';
-import { canonical, dispatch, fieldLevels, sensitiveValues, type DispatchResult } from '../core/kernel.js';
+import { canonical, changedOutside, dispatch, fieldLevels, sensitiveValues, type DispatchResult } from '../core/kernel.js';
 import {
   brand,
   CruxError,
@@ -46,6 +46,16 @@ export interface Candidate {
   readonly tenant?: string;
 }
 
+/**
+ * A change of the outside world: one outside part of the app (`AppDef.outside`) takes a new
+ * value. Data, computed by the sim; the engine never makes up a value.
+ */
+export interface Change {
+  readonly label: string;
+  readonly part: string;
+  readonly value: Json;
+}
+
 export interface SimDef<S> {
   readonly app: AppDef<S>;
   readonly fakes: Readonly<Record<string, FakeDef>>;
@@ -53,6 +63,12 @@ export interface SimDef<S> {
   readonly scenarios: (world: World<S>) => readonly Candidate[];
   /** Background jobs to run while settling (reconcilers, sweepers). */
   readonly settle?: (world: World<S>) => readonly Candidate[];
+  /**
+   * How the parts owned elsewhere may change next. The engine draws these candidates with the
+   * scenarios, in the same pool, and skips those that would change nothing. They are random
+   * steps only: they never run while the system settles.
+   */
+  readonly environment?: (world: World<S>) => readonly Change[];
   /**
    * Replaces the built-in kernel. Used when the application is written in another
    * language: its own kernel, the one that runs in production, handles the command.
@@ -67,6 +83,9 @@ export function defineFake<C>(def: FakeDef<C>): FakeDef<C> {
 export function defineSim<S>(def: SimDef<S>): SimDef<S> {
   for (const cloud of def.app.clouds) {
     if (!def.fakes[cloud.name]) throw new CruxError('bad_sim', `Cloud "${cloud.name}" has no fake.`);
+  }
+  if (def.environment && Object.keys(def.app.outside ?? {}).length === 0) {
+    throw new CruxError('bad_sim', 'The sim has an environment, but the app declares no outside part.');
   }
   return brand({ ...def }, 'sim');
 }
@@ -118,6 +137,8 @@ export interface SimResult {
   readonly faults: Record<string, number>;
   readonly lawEvals: Record<string, number>;
   readonly actions: Record<string, { applied: number; denied: number }>;
+  /** Environment changes applied, per outside part. */
+  readonly environment: Record<string, number>;
   readonly failures: Failure[];
   readonly traces: Record<number, SeedTrace>;
 }
@@ -127,6 +148,7 @@ export const BUILTIN_LAWS = {
   leak: 'crux/no-leak',
   settles: 'crux/settles',
   pure: 'crux/pure',
+  outside: 'crux/outside-untouched',
 } as const;
 
 interface Message {
@@ -138,6 +160,7 @@ interface Message {
 }
 
 const REPLY_PRINCIPAL: Principal = { kind: 'system', id: 'crux:reply' };
+const ENVIRONMENT_PRINCIPAL: Principal = { kind: 'system', id: 'crux:environment' };
 const SETTLE_ROUNDS = 8;
 const SETTLE_DELIVERIES = 500;
 
@@ -308,7 +331,40 @@ function runSeed<S>(sim: SimDef<S>, seed: number, opts: SimOptions, out: SimResu
     );
     const ambient = opts.probe?.();
     if (ambient) throw new LawBroken(BUILTIN_LAWS.pure, ambient);
+    const touched = changedOutside(app, prev as S, state);
+    if (touched !== undefined) {
+      throw new LawBroken(BUILTIN_LAWS.outside, `${message.action} changed "${touched}", a part owned elsewhere (${app.outside![touched]}).`);
+    }
     checkLaws('always');
+  };
+
+  /** The outside world moves: one outside part takes the value the sim computed. */
+  const change = (env: Change): void => {
+    stepNo++;
+    out.stepsRun++;
+    now++;
+    const before = state as Record<string, unknown>;
+    prev = state;
+    state = { ...before, [env.part]: JSON.parse(JSON.stringify(env.value)) as Json } as S;
+    const after = canonical(state);
+    out.environment[env.part] = (out.environment[env.part] ?? 0) + 1;
+    last = { action: `env:${env.label}`, input: { part: env.part }, who: ENVIRONMENT_PRINCIPAL, tenant: app.tenant, outcome: 'changed', denied: false, changed: true };
+    history.push(last);
+    record(`env ${env.part}: ${env.label}`, 'changed', `${after}|${canonical(clouds)}`);
+    opts.onStep?.(seed, digests.length - 1, () => `{"state":${after},"clouds":${canonical(clouds)},"effects":[],"logs":[]}`);
+    checkLaws('always');
+  };
+
+  /** The environment candidates that would change something. A change may only name an outside part. */
+  const environment = (view: World<S>): Change[] => {
+    if (!sim.environment) return [];
+    const current = state as Record<string, unknown>;
+    return sim.environment(view).filter((env) => {
+      if (!env || typeof env.part !== 'string' || !(env.part in (app.outside ?? {}))) {
+        throw new CruxError('bad_sim', `Environment change "${env?.label}" names "${env?.part}", which is not an outside part of the app.`);
+      }
+      return canonical(env.value, `$.environment.${env.part}`) !== canonical(current[env.part] ?? null);
+    });
   };
 
   const settle = (): void => {
@@ -337,13 +393,19 @@ function runSeed<S>(sim: SimDef<S>, seed: number, opts: SimOptions, out: SimResu
   try {
     opts.beforeSeed?.();
     for (let i = 1; i <= opts.steps; i++) {
-      const candidates = sim.scenarios(world());
-      if (inflight.length > 0 && (candidates.length === 0 || rng() < 0.5)) {
+      const view = world();
+      const scenarios = sim.scenarios(view);
+      // Without an environment, the pool and the draws are exactly those of a sim without one.
+      const changes = environment(view);
+      const pool = scenarios.length + changes.length;
+      if (inflight.length > 0 && (pool === 0 || rng() < 0.5)) {
         const index = Math.floor(rng() * inflight.length);
         perform(inflight.splice(index, 1)[0]!, true);
-      } else if (candidates.length > 0) {
-        const pick = candidates[Math.floor(rng() * candidates.length)]!;
-        perform({ action: pick.action, input: pick.input ?? {}, who: pick.as, tenant: pick.tenant, label: pick.label ?? pick.action }, true);
+      } else if (pool > 0) {
+        const index = Math.floor(rng() * pool);
+        const pick = scenarios[index];
+        if (pick) perform({ action: pick.action, input: pick.input ?? {}, who: pick.as, tenant: pick.tenant, label: pick.label ?? pick.action }, true);
+        else change(changes[index - scenarios.length]!);
       } else {
         break;
       }
@@ -373,6 +435,7 @@ export function runSim<S>(sim: SimDef<S>, opts: SimOptions): SimResult {
     faults: {},
     lawEvals: {},
     actions: {},
+    environment: {},
     failures: [],
     traces: {},
   };

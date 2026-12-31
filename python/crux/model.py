@@ -71,6 +71,10 @@ class App:
     laws: Sequence[Law]
     fields: Mapping[str, str] = field(default_factory=dict)
     open: Sequence[str] = ()
+    # Top-level keys of the state another flow owns, each with one sentence saying who. No action
+    # may change them; only the simulation's environment does. A part leaves this map the day
+    # the app owns a copy of it.
+    outside: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -89,6 +93,8 @@ class Sim:
     fakes: Mapping[str, Fake]
     scenarios: Callable[[World], Sequence[Mapping[str, Any]]]
     settle: Optional[Callable[[World], Sequence[Mapping[str, Any]]]] = None
+    # How the parts owned elsewhere may change next: a list of {"label", "part", "value"}.
+    environment: Optional[Callable[[World], Sequence[Mapping[str, Any]]]] = None
 
 
 def action(name: str, about: str):
@@ -139,14 +145,24 @@ def define_app(**kwargs) -> App:
     for name in app.open:
         if name not in names:
             raise CruxError("bad_app", f'Open action "{name}" is not declared.')
+    for part, about in app.outside.items():
+        if not isinstance(about, str) or not about.strip():
+            raise CruxError("bad_app", f'Outside part "{part}" needs one sentence saying who owns it.')
     return app
 
 
-def define_sim(app: App, fakes: Mapping[str, Fake], scenarios, settle=None) -> Sim:
+def define_sim(app: App, fakes: Mapping[str, Fake], scenarios, settle=None, environment=None) -> Sim:
     for cloud in app.clouds:
         if cloud.name not in fakes:
             raise CruxError("bad_sim", f'Cloud "{cloud.name}" has no fake.')
-    return Sim(app=app, fakes=dict(fakes), scenarios=scenarios, settle=settle)
+    if environment is not None and not app.outside:
+        raise CruxError("bad_sim", "The sim has an environment, but the app declares no outside part.")
+    return Sim(app=app, fakes=dict(fakes), scenarios=scenarios, settle=settle, environment=environment)
+
+
+def change(label: str, part: str, value):
+    """A change of the outside world: the outside part `part` takes `value`."""
+    return {"label": label, "part": part, "value": value}
 
 
 def step(state, outcome: str, effects=(), log=(), output=None):

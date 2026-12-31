@@ -8,7 +8,7 @@
  */
 import { builtinAdversaries, type DispatchResult, type PolicyMatrix } from '../core/kernel.js';
 import type { AppDef, Decision, Json, JsonObject, Level, Principal, World } from '../core/types.js';
-import type { Candidate, FakeDef, SimDef, SimEvent } from '../sim/engine.js';
+import type { Candidate, Change, FakeDef, SimDef, SimEvent } from '../sim/engine.js';
 import type { Registry, StatementSite } from './instrument.js';
 import type { Subject } from './measure.js';
 
@@ -32,9 +32,13 @@ export interface Description {
     clouds: { name: string; about: string; ops: string[]; fields: Record<string, Level> }[];
     fields: Record<string, Level>;
     laws: { id: string; statement: string; when: 'always' | 'settled' }[];
+    /** Parts of the state owned elsewhere, with who owns them. */
+    outside?: Record<string, string>;
   };
   init: Json;
   fakes: Record<string, Json>;
+  /** Whether the sim declares environment changes. */
+  environment?: boolean;
 }
 
 export class RemoteError extends Error {
@@ -116,6 +120,7 @@ export function remoteSubject(transport: Transport, description: Description, ex
     clouds: info.clouds,
     fields: info.fields,
     laws: info.laws.map((law) => ({ ...law, check: (world) => lawVerdict(law.id, law.when, world) })),
+    ...(info.outside && Object.keys(info.outside).length > 0 ? { outside: info.outside } : {}),
   };
 
   const shape = (result: DispatchResult<unknown>): DispatchResult<unknown> => {
@@ -143,6 +148,7 @@ export function remoteSubject(transport: Transport, description: Description, ex
     fakes,
     scenarios: (world) => call<Candidate[]>({ op: 'scenarios', world }),
     settle: (world) => call<Candidate[]>({ op: 'settle', world }),
+    ...(description.environment ? { environment: (world: World<unknown>) => call<Change[]>({ op: 'environment', world }) } : {}),
     dispatch: (state, command, clock) => shape(call<DispatchResult<unknown>>({ op: 'dispatch', state, command: command as unknown as JsonObject, clock })),
   };
 

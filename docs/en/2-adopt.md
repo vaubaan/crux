@@ -127,7 +127,54 @@ This is a sketch for PostgreSQL, not code the test suite runs. What the runtime 
 - **Choosing the key.** The store key is your consistency boundary. One state must hold everything an action reads and writes in one go, and everything a single law mentions: the simulation sees one state, and a law says nothing across two keys. Take the smallest unit that contains your invariants. Too wide a key costs contention (one writer at a time) and a heavy state. Between two keys there is only an effect whose adapter calls the other runtime: eventual consistency, no shared law.
 - **Keep large content out of the state.** The state is loaded, copied and compared on every command and every simulated step. Store references (hashes, numbers, sizes) and leave the content to adapters; in fakes, a small stand-in per hash is enough.
 - **A state projected from your tables.** `saved` does not have to be a blob: you may rebuild it from a relational schema and write the result back, provided the lock, the read and the write are in one transaction, and reading after writing gives back exactly the state the kernel decided. Test that round trip on states taken from the simulation. This projection is edge code: Crux does not verify it. A SQL constraint that rejects a write is a bug to fix (a law is missing, or the projection drifts), not a normal case.
-- **Check your store.** `checkStore(sim, makeStore)` takes the states a simulation really goes through, writes each one to your store, reads it back and compares. Run it in your own tests, against the real database, with an empty store per run: `const { issues } = await checkStore(sim, (seed) => storeFor(sql, `test-${seed}`))`. Each mismatch names the path at fault (`state.tickets.t1.price`), and a SQL constraint that refuses a write shows up there too. Available in TypeScript.
+- **Check your store.** `checkStore(sim, makeStore)` takes the states a simulation really goes through, writes each one to your store, reads it back and compares. Run it in your own tests, against the real database, with an empty store per run: `const { issues } = await checkStore(sim, (seed) => storeFor(sql, `test-${seed}`))`. Each mismatch names the path at fault (`state.tickets.t1.price`), and a SQL constraint that refuses a write shows up there too. An app with [outside parts](#outside) also passes `prepare`. Available in TypeScript.
+
+</details>
+
+<a id="outside"></a>
+<details>
+<summary><strong>Facts another flow still owns</strong></summary>
+
+When you migrate one flow at a time, its state may hold facts that a flow not yet migrated owns: the members of a team, reloaded from the access tables at each transaction. Declare those top-level keys under `outside` in the app, with one sentence saying who owns each:
+
+```ts
+defineApp<State>({
+  ...,
+  outside: { members: 'Members of the pipeline, owned by the access flow until it is migrated.' },
+});
+```
+
+- **No action may change them.** The simulation checks it after every step (built-in law `crux/outside-untouched`), and the runtime refuses such a step with `CruxError('outside_part_changed')` and saves nothing of it. The runtime compares the state an action received with the state it returned, never the saved state with the next load: the store reloads these parts at every transaction, and they may change in between.
+- **The sim makes them change.** `environment` returns candidate changes, as data: a `label`, the outside `part`, and its new `value`. The engine draws them with the scenarios, in the same pool, and skips those that would change nothing. An environment change is not an action: no policy, no row in the matrix, no fault, no mutant. It never runs while the system settles. It shows in the trace as `env members: carol leaves`, and in `world.history` as the action `env:<label>` of the principal `system:crux:environment`. Without `environment`, runs are exactly what they were.
+
+```ts
+const people = ['alice', 'bob', 'carol'];   // fixed ids, the ones your store accepts
+defineSim({
+  app, fakes, scenarios, settle,
+  environment: (world) => [
+    ...people.filter((id) => !(id in world.state.members)).map((id) => ({ label: `${id} joins`, part: 'members', value: { ...world.state.members, [id]: emailOf(id) } })),
+    ...people.filter((id) => id in world.state.members).map((id) => ({ label: `${id} leaves`, part: 'members', value: without(world.state.members, id) })),
+  ],
+});
+```
+
+- **Values come from your sim.** Crux never makes one up: choose them among declared personas, with ids your store accepts. A value the store refuses shows up in `checkStore`, at that step.
+- **A law about a fact that can now change** checks it at the step that matters. "The uploader is a member" becomes: at the step that records the upload (`world.last.action === 'upload'`), the author is in `world.state.members`. A later removal does not make it false. Crux does not exempt environment steps from laws: that would hide an action that trusts a membership that is gone. Rewrite such laws in the pull request that adds the environment: the base runs its own laws without one.
+- **`checkStore` needs `prepare`.** Your store reads these parts from the other flow's tables, so the test writes them there first:
+
+  ```ts
+  await checkStore(sim, (seed) => storeFor(seed), {
+    prepare: async ({ seed, step, state, outside }) => {
+      if (outside.members) await writeMembers(seed, outside.members);   // the parts that changed; all of them for the first state
+      await writeStagingRows(seed, state);                               // rows that are not in the state at all
+    },
+  });
+  ```
+
+  `state` is exactly the state the next `transact` writes, and each `prepare` is awaited before that `transact`, with no other write in between. The comparison still covers the whole state, outside parts included: reading them back wrong is a bug too. Without `prepare`, an app with outside parts gets one issue per run. When ids are global keys, give each run an empty store: truncate the tables per run, or use one schema per seed.
+- **`outside` is a migration tool.** A part leaves it the day the app keeps its own copy. Its changes then arrive the way Crux models the outside world: an event from a fake cloud, handled by a reply action that is mutated like any other. That pull request removes the `outside` entry and the environment candidates, adds the fake and the action, and goes to a human, as a change of ownership should.
+
+Python: `define_app(..., outside={"members": "..."})`, and `define_sim(..., environment=...)` whose function returns `change("carol joins", "members", {...})` items. Rust: `App { ..., outside: vec![("members", "...")] }` and `Sim { ..., environment }`, a `fn(&World<S>) -> Vec<Change>` built with `Change::new(label, part, value)`. When the app owns its whole state, write `outside: vec![]` and `environment: |_| vec![]`.
 
 </details>
 

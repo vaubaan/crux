@@ -62,7 +62,9 @@ fn describe<S: Serialize>(sim: &Sim<S>) -> Result<Value, String> {
             "clouds": app.clouds.iter().map(|cloud| json!({ "name": cloud.name, "about": cloud.about, "ops": cloud.ops, "fields": levels(&cloud.fields) })).collect::<Vec<_>>(),
             "fields": levels(&app.fields),
             "laws": app.laws.iter().map(|law| json!({ "id": law.id, "statement": law.statement, "when": if law.when == When::Always { "always" } else { "settled" } })).collect::<Vec<_>>(),
+            "outside": app.outside.iter().map(|(part, about)| (part.to_string(), json!(about))).collect::<Map<String, Value>>(),
         },
+        "environment": !app.outside.is_empty(),
         "init": serde_json::to_value((app.init)()).map_err(|error| error.to_string())?,
         "fakes": fakes,
     }))
@@ -106,6 +108,7 @@ fn answer<S: Serialize + DeserializeOwned>(sim: &Sim<S>, mut request: Value) -> 
         }
         "scenarios" => Ok(json!((sim.scenarios)(&world(take("world"))?))),
         "settle" => Ok(json!((sim.settle)(&world(take("world"))?))),
+        "environment" => Ok(json!((sim.environment)(&world(take("world"))?))),
         "guard" => {
             let who: Principal = serde_json::from_value(take("who")).map_err(|error| parse("principal", error))?;
             let action = take("action");
@@ -209,10 +212,12 @@ mod tests {
                 clouds: vec![Cloud { name: "bank", about: "bank", ops: vec!["pay"], fields: vec![] }],
                 fields: vec![],
                 laws: vec![],
+                outside: vec![],
             },
             fakes: vec![("bank", Fake::new(Down::default, down))],
             scenarios: |_| vec![],
             settle: |_| vec![],
+            environment: |_| vec![],
         };
         let effect = json!({ "cloud": "bank", "op": "pay", "key": "k", "input": {} });
         let out = answer(&sim, json!({ "op": "fake", "cloud": "bank", "state": { "calls": 0 }, "effect": effect })).unwrap();

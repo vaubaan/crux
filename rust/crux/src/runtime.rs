@@ -12,6 +12,9 @@
 //! adapter has been called, even when the call failed, since no action would receive the
 //! failure. The simulation loses such effects too. The runtime logs the loss as
 //! `{ "event": "effect_lost", cloud, op, key, status }`, without the error text, which is not masked.
+//!
+//! A step that changes an outside part of the app (`App::outside`) is refused with
+//! `outside_part_changed`, and nothing of it is saved.
 
 use crate::kernel::{self, DispatchResult};
 use crate::model::*;
@@ -134,7 +137,11 @@ impl<S: Serialize + DeserializeOwned, T: Store> Runtime<S, T> {
             let Some(command) = command else {
                 return Ok(Some(Saved { state, outbox, seq }));
             };
-            let result = kernel::dispatch(app, state, command, Clock { now, seq: seq + 1 })?;
+            let result = kernel::dispatch(app, state.clone(), command, Clock { now, seq: seq + 1 })?;
+            if let Some(part) = kernel::changed_outside(app, &state, &result.state) {
+                let owner = app.outside.iter().find(|(name, _)| *name == part).map(|(_, about)| *about).unwrap_or("");
+                return Err(format!("CruxError: outside_part_changed: action \"{}\" changed \"{part}\", a part owned elsewhere ({owner}). Nothing was saved.", command.action));
+            }
             for effect in &result.effects {
                 if outbox.iter().all(|pending| pending.key != effect.key) {
                     outbox.push(effect.clone());
@@ -266,6 +273,7 @@ mod tests {
             clouds: vec![Cloud { name: "bank", about: "bank", ops: vec!["pay"], fields: vec![("amount", Level::Internal)] }],
             fields: vec![("amount", Level::Internal)],
             laws: vec![],
+            outside: vec![],
         }
     }
 
@@ -345,6 +353,7 @@ mod tests {
             clouds: vec![Cloud { name: "mail", about: "mail", ops: vec!["send"], fields: vec![("to", Level::Pii)] }],
             fields: vec![],
             laws: vec![],
+            outside: vec![],
         };
         let cases: Vec<(Result<Value, String>, Option<&str>)> = vec![(Err("smtp down for a@b.c".into()), Some("error")), (Err("timeout".into()), Some("timeout")), (Ok(json!("queued")), None)];
         for (outcome, status) in cases {
@@ -361,6 +370,17 @@ mod tests {
             assert_eq!(lost, expected);
             assert!(!Value::Array(logs.borrow().clone()).to_string().contains("a@b.c"));
         }
+    }
+
+    #[test]
+    fn a_step_that_changes_an_outside_part_is_refused_and_nothing_is_saved() {
+        let store = Shared::default();
+        let owned = || App { outside: vec![("status", "Owned by the billing flow.")], ..app() };
+        let error = create_runtime(owned(), vec![], store.clone(), Box::new(|| 7)).dispatch(command()).unwrap_err();
+        assert!(error.contains("outside_part_changed") && error.contains("\"status\""), "{error}");
+        assert!(store.inner.borrow().saved.is_none(), "nothing is written");
+        let read = Command { action: "status".into(), ..command() };
+        assert_eq!(create_runtime(owned(), vec![], store.clone(), Box::new(|| 7)).dispatch(read).unwrap().outcome, "read");
     }
 
     #[test]

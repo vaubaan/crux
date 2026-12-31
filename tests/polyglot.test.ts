@@ -65,6 +65,46 @@ test('a law that compares world.prev with the state catches the same bug in the 
   assert.equal(laws(rs), laws(ts));
 });
 
+// Parts owned elsewhere. The capacity becomes the venue's, and the venue adds seats: the
+// same environment in each language gives the same runs, and the same action that writes
+// the capacity breaks crux/outside-untouched at the same seed and step.
+const VENUE = "Seats of the venue, set by the venue's own system.";
+function venue(lang: 'ts' | 'python' | 'rust', bug: boolean): (dir: string) => void {
+  return (dir) => {
+    if (lang === 'ts') {
+      edit(dir, 'src/app.ts', '  laws,\n});', `  laws,\n  outside: { capacity: ${JSON.stringify(VENUE)} },\n});`);
+      edit(dir, 'src/sim.ts', "  settle: () => [{ action: 'system.reconcile', as: personas.system }],\n", "  settle: () => [{ action: 'system.reconcile', as: personas.system }],\n  environment: (world) => (world.state.capacity < 4 ? [{ label: 'the venue adds a seat', part: 'capacity', value: world.state.capacity + 1 }] : []),\n");
+      if (bug) edit(dir, 'src/actions/reserve.ts', "return { state: office, outcome: 'sold_out' };", "{ office.capacity += 1; return { state: office, outcome: 'sold_out' }; }");
+    } else if (lang === 'python') {
+      edit(dir, 'src/app.py', '    laws=laws,\n)', `    laws=laws,\n    outside={"capacity": ${JSON.stringify(VENUE)}},\n)`);
+      edit(dir, 'src/sim.py', 'scenarios=scenarios, settle=settle)', 'scenarios=scenarios, settle=settle, environment=environment)');
+      edit(dir, 'src/sim.py', 'def settle(world):', 'def environment(world):\n    capacity = world.state["capacity"]\n    return [{"label": "the venue adds a seat", "part": "capacity", "value": capacity + 1}] if capacity < 4 else []\n\n\ndef settle(world):');
+      if (bug) edit(dir, 'src/actions/reserve.py', '        return step(office, "sold_out")', '        office["capacity"] += 1\n        return step(office, "sold_out")');
+    } else {
+      edit(dir, 'src/app.rs', '        outside: vec![],', `        outside: vec![("capacity", ${JSON.stringify(VENUE)})],`);
+      edit(dir, 'src/sim.rs', 'environment: |_| vec![]', 'environment: |world| if world.state.capacity < 4 { vec![crux::Change::new("the venue adds a seat", "capacity", world.state.capacity + 1)] } else { vec![] }');
+      if (bug) edit(dir, 'src/actions/reserve.rs', '        return Step::new(office, "sold_out");', '        office.capacity += 1;\n        return Step::new(office, "sold_out");');
+    }
+  };
+}
+
+test('an outside part and its environment behave the same in the three languages', { skip: !python || !rust }, () => {
+  const ts = changed(copyExample, venue('ts', false));
+  assert.ok(ts.ok, failing(ts));
+  assert.ok(ts.report.sim!.environment!.capacity! > 0, 'the venue added seats');
+  assert.match(ts.gates.find((gate) => gate.id === 'laws')!.detail, /injected faults, \d+ environment changes, no law broken/);
+  for (const other of [changed(() => copyExample(PYTHON_EXAMPLE), venue('python', false)), changed(copyRustExample, venue('rust', false))]) {
+    assert.ok(other.ok, failing(other));
+    assert.deepEqual(other.report.sim!.digests, ts.report.sim!.digests, 'same seeds, same behavior, step for step');
+    assert.deepEqual(other.report.sim!.environment, ts.report.sim!.environment);
+  }
+  const laws = (result: CheckResult): string => result.gates.find((gate) => gate.id === 'laws')!.detail;
+  const bug = changed(copyExample, venue('ts', true));
+  assert.match(laws(bug), /First: \[crux\/outside-untouched\] ticket\.reserve changed "capacity", a part owned elsewhere \(Seats of the venue/);
+  assert.equal(laws(changed(() => copyExample(PYTHON_EXAMPLE), venue('python', true))), laws(bug));
+  assert.equal(laws(changed(copyRustExample, venue('rust', true))), laws(bug));
+});
+
 // --- Python -----------------------------------------------------------------------------
 const PY_RUN = '    """Holds a seat and asks the payment provider to charge the buyer."""';
 const pythonWith = (inject: string, header = ''): CheckResult =>

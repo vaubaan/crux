@@ -55,7 +55,8 @@ Une application est un ensemble d'actions. Chaque action traverse les mêmes qua
 - **Un faux peut échouer exprès.** Il renvoie `error: 'pourquoi'` au lieu d'un résultat, et l'action de réponse reçoit le statut `error` avec ce texte. Modélisez un fournisseur en panne pour une clé donnée : le chemin où votre code abandonne est atteint à chaque exécution, pas par chance.
 - **Le « calme » est décidé par le moteur** : plus rien en vol, et l'état ne change plus après vos tâches `settle`. Un système qui ne se calme jamais viole la loi intégrée `crux/settles`.
 - Les lois `always` s'exécutent après chaque étape. Les lois `settled` s'exécutent chaque fois que le système se calme et à la fin de chaque exécution.
-- Lois intégrées : `crux/no-crash`, `crux/no-leak` (une valeur sensible dans un log ou dans un champ non sensible d'un effet), `crux/settles`, `crux/pure`.
+- **Les faits qu'un autre flux possède** se déclarent sous `outside` dans l'app, et ne changent que par l'`environment` de la sim : des changements candidats que le moteur tire avec les scénarios, en écartant ceux qui ne changeraient rien. Un changement d'environnement est une étape que les lois voient, pas une action : pas de politique, pas de panne, pas de mutant, et jamais pendant que le système se calme. Voir [Des faits qu'un autre flux possède encore](2-adopt.md#outside).
+- Lois intégrées : `crux/no-crash`, `crux/no-leak` (une valeur sensible dans un log ou dans un champ non sensible d'un effet), `crux/settles`, `crux/pure`, `crux/outside-untouched` (une action a changé une partie que l'app déclare sous `outside`).
 
 </details>
 

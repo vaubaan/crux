@@ -18,6 +18,7 @@ from .model import (
     World,
     action,
     allow,
+    change,
     define_app,
     define_cloud,
     define_fake,
@@ -32,7 +33,7 @@ from .runtime import MemoryStore, Runtime, create_runtime
 
 __all__ = [
     "Action", "App", "Cloud", "CruxError", "Ctx", "Fake", "Law", "Sim", "World",
-    "action", "allow", "define_app", "define_cloud", "define_fake", "define_sim", "deny",
+    "action", "allow", "change", "define_app", "define_cloud", "define_fake", "define_sim", "deny",
     "effect", "law", "step", "dispatch", "guard", "mask", "policy_matrix",
     "MemoryStore", "Runtime", "create_runtime",
 ]

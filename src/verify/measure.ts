@@ -139,6 +139,7 @@ export function measure(subject: Subject, config: CruxConfig, mutation: boolean)
       seeds: baseline.seeds,
       stepsRun: baseline.stepsRun,
       faults: baseline.faults,
+      environment: baseline.environment,
       lawEvals: baseline.lawEvals,
       actions: baseline.actions,
       failures: baseline.failures,

@@ -58,6 +58,12 @@ export function canonical(value: unknown, path = '$'): string {
   return `{${parts.join(',')}}`;
 }
 
+/** The first outside part that differs between two states, if any. */
+export function changedOutside<S>(app: AppDef<S>, before: S, after: S): string | undefined {
+  const read = (state: S, part: string): string => canonical((state as Record<string, unknown>)[part] ?? null);
+  return Object.keys(app.outside ?? {}).find((part) => read(before, part) !== read(after, part));
+}
+
 /** Field sensitivity for the whole app: the strictest level wins across clouds and app fields. */
 const levelCache = new WeakMap<object, Record<string, Level>>();
 
