@@ -43,7 +43,7 @@ Ce sont des échantillons. Une différence qui n'apparaît qu'après une séquen
 - **Les adapters et le reste du code edge.** La simulation ne les exécute pas. Ils sont toujours relus.
 - **La fidélité des faux clouds.** Si un faux est plus tolérant que le vrai fournisseur, la simulation l'est aussi. Testez vos faux contre le bac à sable du fournisseur.
 - **La qualité des lois que vous n'avez pas écrites.** Le score montre les trous des lois par rapport au code, pas les exigences auxquelles personne n'a pensé.
-- **La concurrence dans un même processus.** Le noyau a un seul écrivain. Faire tourner plusieurs écrivains sur un même état sort du modèle.
+- **La concurrence.** Le noyau a un seul écrivain par état. Dans un même processus, le runtime met les commandes en file. Entre processus, l'exclusion est le travail du stockage : son `transact` doit verrouiller ce qu'il lit jusqu'à l'avoir écrit. Un stockage qui ne le fait pas sort du modèle, et la simulation ne vous le dira pas.
 
 ## Risques résiduels
 

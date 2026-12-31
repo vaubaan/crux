@@ -1,41 +1,59 @@
 //! Production runtime: the same kernel, real adapters.
 //!
-//!   load state -> kernel.dispatch -> save state + outbox -> run effects -> dispatch replies
+//!   one transaction:  read saved -> kernel.dispatch -> write state + pending effects + counter
+//!   then, outside it: call the adapter of each pending effect
+//!   one transaction:  dispatch the reply and remove the effect from the pending list
 //!
-//! Commands are processed one at a time (`dispatch` takes `&mut self`), so the state
-//! has a single writer.
+//! A crash between two transactions loses nothing: the effect is still pending, and
+//! `recover()` delivers it again. Delivery is therefore "at least once": adapters must
+//! use `effect.key` to make a repeated call harmless.
 
 use crate::kernel::{self, DispatchResult};
 use crate::model::*;
 use serde::de::DeserializeOwned;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::VecDeque;
 
 /// Performs one effect against the real service.
 /// `Err("timeout")` is reported as a timeout, any other error as a failure.
+/// Adapters own their timeouts.
 pub type Adapter = Box<dyn FnMut(&Effect) -> Result<Value, String>>;
 
-pub trait Store {
-    fn load(&mut self) -> Option<Value>;
-    /// Must persist the state and the pending effects atomically.
-    fn save(&mut self, state: &Value, outbox: &[Effect]);
+/// Everything the runtime keeps for one state: a store saves it as a whole.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Saved {
+    pub state: Value,
+    /// Effects decided but not yet answered. They survive a crash.
+    pub outbox: Vec<Effect>,
+    /// Number of commands dispatched so far: `ctx.seq` continues from here in any process.
+    pub seq: u64,
 }
 
-/// For tests and demos. A real store must save state and outbox atomically.
+/// What a step decides, given what is saved: `Ok(Some(next))` to write, `Ok(None)` to leave as is.
+pub type StoreStep<'a> = &'a mut dyn FnMut(Option<&Saved>) -> Result<Option<Saved>, String>;
+
+/// One store holds one state: one tenant, one order, one document. For many states,
+/// create one store per key, and one runtime per store.
+pub trait Store {
+    /// Reads what is saved, calls `step`, and writes what it returns. The read and the
+    /// write must be atomic and exclusive: no other writer, in this process or another,
+    /// may come in between (in SQL: one transaction that locks the row). `step` has no
+    /// side effect outside its own captures, so a store may call it again after a conflict.
+    fn transact(&mut self, step: StoreStep) -> Result<(), String>;
+}
+
+/// For tests and demos.
 #[derive(Default)]
 pub struct MemoryStore {
-    pub state: Option<Value>,
-    pub outbox: Vec<Effect>,
+    pub saved: Option<Saved>,
 }
 
 impl Store for MemoryStore {
-    fn load(&mut self) -> Option<Value> {
-        self.state.clone()
-    }
-    fn save(&mut self, state: &Value, outbox: &[Effect]) {
-        self.state = Some(state.clone());
-        self.outbox = outbox.to_vec();
+    fn transact(&mut self, step: StoreStep) -> Result<(), String> {
+        if let Some(next) = step(self.saved.as_ref())? {
+            self.saved = Some(next);
+        }
+        Ok(())
     }
 }
 
@@ -45,11 +63,10 @@ pub struct Runtime<S, T: Store> {
     pub store: T,
     log: Option<Box<dyn FnMut(&Value)>>,
     now: Box<dyn FnMut() -> u64>,
-    seq: u64,
 }
 
 pub fn create_runtime<S, T: Store>(app: App<S>, adapters: Vec<(&'static str, Adapter)>, store: T, now: Box<dyn FnMut() -> u64>) -> Runtime<S, T> {
-    Runtime { app, adapters, store, log: None, now, seq: 0 }
+    Runtime { app, adapters, store, log: None, now }
 }
 
 impl<S: Serialize + DeserializeOwned, T: Store> Runtime<S, T> {
@@ -70,33 +87,173 @@ impl<S: Serialize + DeserializeOwned, T: Store> Runtime<S, T> {
         }
     }
 
-    /// Returns once the command and every effect and reply it triggered are processed.
-    pub fn dispatch(&mut self, command: Command) -> Result<(String, bool), String> {
-        let mut queue = VecDeque::from([command]);
-        let mut answer = None;
-        while let Some(current) = queue.pop_front() {
-            let state = match self.store.load() {
-                Some(state) => state,
-                None => serde_json::to_value((self.app.init)()).map_err(|error| error.to_string())?,
+    /// One transaction: removes an answered effect from the pending list, then dispatches.
+    /// Gives `None` when the effect was no longer pending: another process answered it
+    /// first, and its reply must not be applied twice.
+    fn apply(&mut self, command: Option<&Command>, answered: Option<&str>) -> Result<Option<DispatchResult>, String> {
+        let now = (self.now)();
+        let app = &self.app;
+        let mut done = None;
+        self.store.transact(&mut |saved| {
+            done = None;
+            let (state, mut outbox, seq) = match saved {
+                Some(saved) => (saved.state.clone(), saved.outbox.clone(), saved.seq),
+                None => (serde_json::to_value((app.init)()).map_err(|error| error.to_string())?, Vec::new(), 0),
             };
-            self.seq += 1;
-            let clock = Clock { now: (self.now)(), seq: self.seq };
-            let DispatchResult { state, outcome, denied, effects, logs } = kernel::dispatch(&self.app, state, &current, clock)?;
-            self.store.save(&state, &effects);
-            if let Some(log) = self.log.as_mut() {
-                logs.iter().for_each(|record| log(record));
-            }
-            answer.get_or_insert((outcome, denied));
-            for effect in &effects {
-                let reply = self.call(effect);
-                if let Some(action) = &effect.reply {
-                    queue.push_back(Command { action: action.clone(), input: Some(reply), who: Principal::new("system", "crux:reply"), tenant: None });
+            if let Some(key) = answered {
+                let before = outbox.len();
+                outbox.retain(|effect| effect.key != key);
+                if outbox.len() == before {
+                    return Ok(None);
                 }
             }
-            if !effects.is_empty() {
-                self.store.save(&state, &[]);
+            let Some(command) = command else {
+                return Ok(Some(Saved { state, outbox, seq }));
+            };
+            let result = kernel::dispatch(app, state, command, Clock { now, seq: seq + 1 })?;
+            for effect in &result.effects {
+                if outbox.iter().all(|pending| pending.key != effect.key) {
+                    outbox.push(effect.clone());
+                }
+            }
+            let next = Saved { state: result.state.clone(), outbox, seq: seq + 1 };
+            done = Some(result);
+            Ok(Some(next))
+        })?;
+        if let (Some(result), Some(log)) = (&done, self.log.as_mut()) {
+            result.logs.iter().for_each(|record| log(record));
+        }
+        Ok(done)
+    }
+
+    fn deliver(&mut self, first: Vec<Effect>) -> Result<(), String> {
+        let mut batch = first;
+        while !batch.is_empty() {
+            let replies: Vec<(Effect, Value)> = batch.into_iter().map(|effect| { let reply = self.call(&effect); (effect, reply) }).collect();
+            batch = Vec::new();
+            for (effect, reply) in replies {
+                let command = effect.reply.as_ref().map(|action| Command { action: action.clone(), input: Some(reply), who: Principal::new("system", "crux:reply"), tenant: None });
+                if let Some(result) = self.apply(command.as_ref(), Some(&effect.key))? {
+                    batch.extend(result.effects);
+                }
             }
         }
-        answer.ok_or_else(|| "no command was processed".to_string())
+        Ok(())
+    }
+
+    /// Returns once the command and every effect and reply it triggered are processed.
+    pub fn dispatch(&mut self, command: Command) -> Result<(String, bool), String> {
+        let result = self.apply(Some(&command), None)?.ok_or_else(|| "no command was processed".to_string())?;
+        let answer = (result.outcome.clone(), result.denied);
+        self.deliver(result.effects)?;
+        Ok(answer)
+    }
+
+    /// Delivers the effects a previous process left pending, and says how many.
+    /// Call it when a process starts, and on a schedule if processes are short-lived.
+    pub fn recover(&mut self) -> Result<usize, String> {
+        let mut pending = Vec::new();
+        self.store.transact(&mut |saved| {
+            pending = saved.map(|saved| saved.outbox.clone()).unwrap_or_default();
+            Ok(None)
+        })?;
+        let count = pending.len();
+        self.deliver(pending)?;
+        Ok(count)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    #[derive(Serialize, Deserialize)]
+    struct Pay {
+        status: String,
+        seqs: Vec<u64>,
+    }
+
+    fn pay(mut state: Pay, _input: Value, ctx: &Ctx) -> Step<Pay> {
+        state.status = "waiting".into();
+        state.seqs.push(ctx.seq);
+        Step::new(state, "started").effects(vec![Effect::new("bank", "pay", "p1", json!({ "amount": 5 })).reply("done")])
+    }
+
+    fn done(mut state: Pay, reply: Value, ctx: &Ctx) -> Step<Pay> {
+        let status = reply["status"].as_str().unwrap_or("?").to_string();
+        state.seqs.push(ctx.seq);
+        state.status = status.clone();
+        Step::new(state, &status)
+    }
+
+    fn app() -> App<Pay> {
+        App {
+            name: "pay",
+            tenant: "acme",
+            init: || Pay { status: "new".into(), seqs: vec![] },
+            actions: vec![Action { name: "pay", about: "pay", run: pay }, Action { name: "done", about: "done", run: done }],
+            policy: |_, _, _| allow("ok"),
+            personas: vec![],
+            open: vec![],
+            clouds: vec![Cloud { name: "bank", about: "bank", ops: vec!["pay"], fields: vec![("amount", Level::Internal)] }],
+            fields: vec![("amount", Level::Internal)],
+            laws: vec![],
+        }
+    }
+
+    fn command() -> Command {
+        Command { action: "pay".into(), input: None, who: Principal::new("user", "o").tenant("acme").roles(&["owner"]), tenant: None }
+    }
+
+    /// A store shared between runtimes, whose n-th transaction can be made to fail.
+    #[derive(Clone, Default)]
+    struct Shared {
+        inner: Rc<RefCell<MemoryStore>>,
+        count: Rc<RefCell<u32>>,
+        dies_at: u32,
+    }
+
+    impl Store for Shared {
+        fn transact(&mut self, step: StoreStep) -> Result<(), String> {
+            *self.count.borrow_mut() += 1;
+            if *self.count.borrow() == self.dies_at {
+                return Err("process died".into());
+            }
+            self.inner.borrow_mut().transact(step)
+        }
+    }
+
+    fn bank(calls: &Rc<RefCell<Vec<String>>>) -> Vec<(&'static str, Adapter)> {
+        let calls = calls.clone();
+        vec![("bank", Box::new(move |effect: &Effect| { calls.borrow_mut().push(effect.key.clone()); Ok(json!("receipt")) }) as Adapter)]
+    }
+
+    #[test]
+    fn reply_is_dispatched_and_the_counter_continues() {
+        let (store, calls) = (Shared::default(), Rc::new(RefCell::new(Vec::new())));
+        let answer = create_runtime(app(), bank(&calls), store.clone(), Box::new(|| 7)).dispatch(command()).unwrap();
+        assert_eq!(answer, ("started".to_string(), false));
+        create_runtime(app(), bank(&calls), store.clone(), Box::new(|| 7)).dispatch(command()).unwrap();
+        let saved = store.inner.borrow().saved.clone().unwrap();
+        assert_eq!(saved.state["status"], "ok");
+        assert_eq!(saved.state["seqs"], json!([1, 2, 3, 4]));
+        assert!(saved.outbox.is_empty());
+    }
+
+    #[test]
+    fn a_pending_effect_survives_a_crash() {
+        let (store, calls) = (Shared::default(), Rc::new(RefCell::new(Vec::new())));
+        let dying = Shared { dies_at: 2, ..store.clone() };
+        assert_eq!(create_runtime(app(), bank(&calls), dying, Box::new(|| 7)).dispatch(command()), Err("process died".to_string()));
+        assert_eq!(store.inner.borrow().saved.as_ref().unwrap().outbox.len(), 1);
+        let mut restarted = create_runtime(app(), bank(&calls), Shared { inner: store.inner.clone(), ..Shared::default() }, Box::new(|| 7));
+        assert_eq!(restarted.recover(), Ok(1));
+        let saved = store.inner.borrow().saved.clone().unwrap();
+        assert_eq!(saved.state["status"], "ok");
+        assert!(saved.outbox.is_empty());
+        assert_eq!(*calls.borrow(), vec!["p1".to_string(), "p1".to_string()]);
+        assert_eq!(restarted.recover(), Ok(0));
     }
 }

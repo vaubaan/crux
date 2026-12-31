@@ -88,6 +88,40 @@ Each language has its own kernel and runtime, installed with its own package man
 
 </details>
 
+<details>
+<summary><strong>A store for production</strong></summary>
+
+The starter uses a store in memory. A real one implements a single function, `transact`: read what is saved, let the runtime compute the next value, write it, all in one transaction that excludes other writers. What is saved is one JSON value: the state, the effects still waiting for an answer, and the command counter.
+
+```ts
+// One store per unit of state. Here: one row per drop, locked for the duration of a step.
+const storeFor = (sql: Sql, dropId: string): Store<State> => ({
+  transact: (step) =>
+    sql.begin(async (tx) => {
+      const [row] = await tx`select saved from crux_state where id = ${dropId} for update`;
+      const { save, value } = step(row?.saved);
+      if (save) await tx`insert into crux_state (id, saved) values (${dropId}, ${tx.json(save)})
+                         on conflict (id) do update set saved = excluded.saved`;
+      return value;
+    }),
+});
+
+const runtime = createRuntime(app, { adapters, store: storeFor(sql, dropId), timeouts: { compute: 120_000 } });
+await runtime.recover();                 // deliver what an earlier process left pending
+await runtime.dispatch({ action: 'drop.accept', input, who });
+```
+
+This is a sketch for PostgreSQL, not code the test suite runs. What the runtime guarantees on top of such a store is tested:
+
+- **One store holds one state**: one tenant, one order, one drop. A runtime is cheap, so create one per request, bound to the key you are working on.
+- **Nothing is lost in a crash.** An effect is saved with the state that decided it, and removed in the same transaction that applies its reply. `recover()` delivers again whatever a dead process left behind: call it when a process starts, and on a schedule if your processes are short-lived functions.
+- **Delivery is at least once.** After a crash an adapter may be called twice with the same effect: use `effect.key` as the idempotency key of the provider.
+- **`ctx.seq` continues** from the saved counter, in any process.
+- **Several processes may write**, provided the store's transaction is exclusive (`for update` above). The adapter call happens outside any transaction, so a slow provider does not hold a lock.
+- **Timeouts.** An adapter that takes more than 10 seconds is answered `timeout`. Set `timeoutMs`, or `timeouts` per cloud for a provider that is slow by nature. In Python and Rust, adapters carry their own timeouts.
+
+</details>
+
 The `contained` gate holds you to this. A file in the edge zone, or in no zone, that imports an action, a domain helper or a fake fails the check:
 
 ```text

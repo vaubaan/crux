@@ -1,6 +1,6 @@
 [package]
 name = "vaubaan-crux"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Crux for Rust: define actions, laws and clouds, and run them in production with the same kernel the verifier simulates."
 license = "MIT"

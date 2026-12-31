@@ -1,20 +1,42 @@
 /**
  * Production runtime: the same kernel, real adapters.
  *
- *   load state -> kernel.dispatch -> save state + outbox -> run effects -> dispatch replies
+ *   one transaction:  read saved -> kernel.dispatch -> write state + pending effects + counter
+ *   then, outside it: call the adapter of each pending effect
+ *   one transaction:  dispatch the reply and remove the effect from the pending list
  *
- * Commands are processed one at a time, so the state has a single writer.
+ * A crash between two transactions loses nothing: the effect is still pending, and
+ * `recover()` delivers it again. Delivery is therefore "at least once": adapters must
+ * use `effect.key` to make a repeated call harmless.
  */
-import { dispatch } from './kernel.js';
+import { dispatch, type DispatchResult } from './kernel.js';
 import type { AppDef, Command, Effect, EffectReply, Json, JsonObject, Principal } from './types.js';
 
 /** Performs one effect against the real service. Throwing means "failed"; hanging means "timeout". */
 export type Adapter = (effect: Effect) => Promise<Json>;
 
+/** Everything the runtime keeps for one state: a store saves it as a whole. */
+export interface Saved<S> {
+  readonly state: S;
+  /** Effects decided but not yet answered. They survive a crash. */
+  readonly outbox: readonly Effect[];
+  /** Number of commands dispatched so far: `ctx.seq` continues from here in any process. */
+  readonly seq: number;
+}
+
+/**
+ * One store holds one state: one tenant, one order, one document. For many states,
+ * create one store per key (and one runtime per store; a runtime is cheap).
+ */
 export interface Store<S> {
-  load: () => Promise<S | undefined>;
-  /** Must persist the state and the pending effects atomically. */
-  save: (state: S, outbox: readonly Effect[]) => Promise<void>;
+  /**
+   * Reads what is saved, calls `step`, and writes what it returns under `save`
+   * (nothing is written when `save` is absent). The read and the write must be atomic
+   * and exclusive: no other writer, in this process or another, may come in between.
+   * In SQL: one transaction that locks the row. `step` is synchronous and has no
+   * side effect, so a store may call it again after a conflict.
+   */
+  transact: <T>(step: (saved: Saved<S> | undefined) => { save?: Saved<S>; value: T }) => Promise<T>;
 }
 
 export interface RuntimeOptions<S> {
@@ -22,25 +44,34 @@ export interface RuntimeOptions<S> {
   readonly store: Store<S>;
   readonly log?: (record: JsonObject) => void;
   readonly now?: () => number;
+  /** How long an adapter may take before its effect is answered "timeout". Default 10 seconds. */
   readonly timeoutMs?: number;
+  /** Per-cloud override of `timeoutMs`, for providers that are slow by nature. */
+  readonly timeouts?: Readonly<Record<string, number>>;
 }
 
 export interface Runtime {
   /** Resolves once the command and every effect and reply it triggered have been processed. */
   dispatch: (command: Command) => Promise<{ outcome: string; denied: boolean }>;
+  /**
+   * Delivers the effects a previous process left pending. Call it when a process
+   * starts, and on a schedule if processes are short-lived. Resolves with the number
+   * of effects delivered again.
+   */
+  recover: () => Promise<number>;
 }
 
-export function memoryStore<S>(): Store<S> & { peek: () => S | undefined; outbox: () => readonly Effect[] } {
-  let saved: S | undefined;
-  let pending: readonly Effect[] = [];
+export function memoryStore<S>(): Store<S> & { peek: () => S | undefined; outbox: () => readonly Effect[]; seq: () => number } {
+  let saved: Saved<S> | undefined;
   return {
-    load: async () => saved,
-    save: async (state, outbox) => {
-      saved = state;
-      pending = outbox;
+    transact: async (step) => {
+      const { save, value } = step(saved);
+      if (save) saved = save;
+      return value;
     },
-    peek: () => saved,
-    outbox: () => pending,
+    peek: () => saved?.state,
+    outbox: () => saved?.outbox ?? [],
+    seq: () => saved?.seq ?? 0,
   };
 }
 
@@ -48,8 +79,6 @@ const REPLY_PRINCIPAL: Principal = { kind: 'system', id: 'crux:reply' };
 
 export function createRuntime<S>(app: AppDef<S>, opts: RuntimeOptions<S>): Runtime {
   const clock = opts.now ?? (() => Date.now());
-  const timeoutMs = opts.timeoutMs ?? 10_000;
-  let seq = 0;
   let tail: Promise<unknown> = Promise.resolve();
 
   const callAdapter = async (effect: Effect): Promise<EffectReply> => {
@@ -57,7 +86,7 @@ export function createRuntime<S>(app: AppDef<S>, opts: RuntimeOptions<S>): Runti
     if (!adapter) return { key: effect.key, status: 'error', result: `no adapter for ${effect.cloud}` };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<EffectReply>((resolve) => {
-      timer = setTimeout(() => resolve({ key: effect.key, status: 'timeout', result: null }), timeoutMs);
+      timer = setTimeout(() => resolve({ key: effect.key, status: 'timeout', result: null }), opts.timeouts?.[effect.cloud] ?? opts.timeoutMs ?? 10_000);
     });
     const call = adapter(effect).then(
       (result): EffectReply => ({ key: effect.key, status: 'ok', result }),
@@ -70,32 +99,59 @@ export function createRuntime<S>(app: AppDef<S>, opts: RuntimeOptions<S>): Runti
     }
   };
 
-  const handle = async (first: Command): Promise<{ outcome: string; denied: boolean }> => {
-    const queue: Command[] = [first];
-    let answer: { outcome: string; denied: boolean } | undefined;
-    while (queue.length > 0) {
-      const command = queue.shift()!;
-      const state = (await opts.store.load()) ?? app.init();
-      const result = dispatch(app, state, command, { now: clock(), seq: ++seq });
-      await opts.store.save(result.state, result.effects);
-      for (const record of result.logs) opts.log?.(record);
-      answer ??= { outcome: result.outcome, denied: result.denied };
-      for (const effect of result.effects) {
-        const reply = await callAdapter(effect);
-        if (effect.reply) {
-          queue.push({ action: effect.reply, input: reply as unknown as JsonObject, who: REPLY_PRINCIPAL });
-        }
+  /**
+   * One transaction: optionally removes an answered effect from the pending list, then
+   * dispatches a command. Resolves with nothing when the effect was no longer pending:
+   * another process answered it first, and its reply must not be applied twice.
+   */
+  const apply = async (command: Command | undefined, answered?: string): Promise<DispatchResult<S> | undefined> => {
+    const result = await opts.store.transact<DispatchResult<S> | undefined>((saved) => {
+      const before = saved ?? { state: app.init(), outbox: [], seq: 0 };
+      const outbox = answered === undefined ? before.outbox : before.outbox.filter((effect) => effect.key !== answered);
+      if (answered !== undefined && outbox.length === before.outbox.length) return { value: undefined };
+      if (!command) return { save: { ...before, outbox }, value: undefined };
+      const seq = before.seq + 1;
+      const step = dispatch(app, before.state, command, { now: clock(), seq });
+      const added = step.effects.filter((effect) => outbox.every((pending) => pending.key !== effect.key));
+      return { save: { state: step.state, outbox: [...outbox, ...added], seq }, value: step };
+    });
+    for (const record of result?.logs ?? []) opts.log?.(record);
+    return result;
+  };
+
+  /** Calls the adapters of a batch of effects, applies their replies, and goes on with the effects those produce. */
+  const deliver = async (first: readonly Effect[]): Promise<void> => {
+    let batch = first;
+    while (batch.length > 0) {
+      const replies: [Effect, EffectReply][] = [];
+      for (const effect of batch) replies.push([effect, await callAdapter(effect)]);
+      const next: Effect[] = [];
+      for (const [effect, reply] of replies) {
+        const command = effect.reply ? { action: effect.reply, input: reply as unknown as JsonObject, who: REPLY_PRINCIPAL } : undefined;
+        next.push(...((await apply(command, effect.key))?.effects ?? []));
       }
-      if (result.effects.length > 0) await opts.store.save(result.state, []);
+      batch = next;
     }
-    return answer!;
+  };
+
+  const queued = <T>(work: () => Promise<T>): Promise<T> => {
+    const run = tail.then(work);
+    tail = run.catch(() => undefined);
+    return run;
   };
 
   return {
-    dispatch: (command) => {
-      const run = tail.then(() => handle(command));
-      tail = run.catch(() => undefined);
-      return run;
-    },
+    dispatch: (command) =>
+      queued(async () => {
+        const result = (await apply(command))!;
+        await deliver(result.effects);
+        return { outcome: result.outcome, denied: result.denied };
+      }),
+    recover: () =>
+      queued(async () => {
+        const pending = await opts.store.transact((saved) => ({ value: saved?.outbox ?? [] }));
+        await deliver(pending);
+        return pending.length;
+      }),
   };
 }

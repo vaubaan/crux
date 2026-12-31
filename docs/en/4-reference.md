@@ -81,7 +81,8 @@ defineCloud({ name, about, ops, fields })          // fields: public | internal 
 defineLaw<S>({ id, statement, when: 'always' | 'settled', check: (world) => true | 'why not' })
 defineFake<C>({ init, handle: (cloud, effect) => ({ cloud, result?, events? }) })
 defineSim({ app, fakes, scenarios: (world) => Candidate[], settle?: (world) => Candidate[] })
-createRuntime(app, { adapters, store, log?, now?, timeoutMs? })   // production
+createRuntime(app, { adapters, store, log?, now?, timeoutMs?, timeouts? })   // production: { dispatch(command), recover() }
+// Store<S>: { transact(step) } where step(saved | undefined) returns { save?, value }, and saved is { state, outbox, seq }
 ```
 
 | Type | Fields |

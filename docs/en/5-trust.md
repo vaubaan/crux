@@ -43,7 +43,7 @@ These are samples. A difference that only appears after a sequence the scenarios
 - **Adapters and other edge code.** The simulation does not run them. They are always reviewed.
 - **Fidelity of the fakes.** If a fake is more forgiving than the real provider, the simulation is too. Test your fakes against the provider's sandbox.
 - **The quality of the laws you did not write.** The score shows gaps in the laws relative to the code, not requirements nobody thought of.
-- **Concurrency inside one process.** The kernel has a single writer. Running several writers on one state is outside the model.
+- **Concurrency.** The kernel has a single writer per state. Inside one process the runtime queues commands. Across processes, exclusion is the store's job: its `transact` must lock what it reads until it has written. A store that does not is outside the model, and the simulation will not tell you.
 
 ## Residual risks
 

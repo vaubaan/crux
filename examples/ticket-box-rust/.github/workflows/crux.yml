@@ -23,7 +23,7 @@ jobs:
       # this job has no secrets and cannot write, and Cargo.toml and Cargo.lock are control files.
       - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
       # The verifier version is pinned here, in a control file: changing it needs a human.
-      - run: mkdir /tmp/crux && cd /tmp/crux && npm install --ignore-scripts @vaubaan/crux@0.1.0
+      - run: mkdir /tmp/crux && cd /tmp/crux && npm install --ignore-scripts @vaubaan/crux@0.1.1
       - id: crux
         run: /tmp/crux/node_modules/.bin/crux pr --base origin/${{ github.base_ref }}
       - uses: actions/upload-artifact@v4

@@ -88,6 +88,40 @@ Chaque langage a son propre noyau et son propre runtime, installés avec son ges
 
 </details>
 
+<details>
+<summary><strong>Un stockage pour la production</strong></summary>
+
+Le projet de départ utilise un stockage en mémoire. Un vrai stockage implémente une seule fonction, `transact` : lire ce qui est enregistré, laisser le runtime calculer la valeur suivante, l'écrire, le tout dans une transaction qui exclut les autres écrivains. Ce qui est enregistré est une seule valeur JSON : l'état, les effets qui attendent encore une réponse, et le compteur de commandes.
+
+```ts
+// Un stockage par unité d'état. Ici : une ligne par drop, verrouillée le temps d'une étape.
+const storeFor = (sql: Sql, dropId: string): Store<State> => ({
+  transact: (step) =>
+    sql.begin(async (tx) => {
+      const [row] = await tx`select saved from crux_state where id = ${dropId} for update`;
+      const { save, value } = step(row?.saved);
+      if (save) await tx`insert into crux_state (id, saved) values (${dropId}, ${tx.json(save)})
+                         on conflict (id) do update set saved = excluded.saved`;
+      return value;
+    }),
+});
+
+const runtime = createRuntime(app, { adapters, store: storeFor(sql, dropId), timeouts: { compute: 120_000 } });
+await runtime.recover();                 // livrer ce qu'un processus précédent a laissé en attente
+await runtime.dispatch({ action: 'drop.accept', input, who });
+```
+
+C'est une esquisse pour PostgreSQL, pas du code exécuté par la suite de tests. Ce que le runtime garantit au-dessus d'un tel stockage, lui, est testé :
+
+- **Un stockage porte un seul état** : un client, une commande, un drop. Un runtime ne coûte rien : créez-en un par requête, lié à la clé sur laquelle vous travaillez.
+- **Rien ne se perd lors d'un crash.** Un effet est enregistré avec l'état qui l'a décidé, et retiré dans la même transaction que celle qui applique sa réponse. `recover()` livre à nouveau ce qu'un processus mort a laissé : appelez-le au démarrage d'un processus, et périodiquement si vos processus sont des fonctions de courte durée.
+- **La livraison est « au moins une fois ».** Après un crash, un adapter peut être appelé deux fois avec le même effet : utilisez `effect.key` comme clé d'idempotence auprès du fournisseur.
+- **`ctx.seq` continue** à partir du compteur enregistré, dans n'importe quel processus.
+- **Plusieurs processus peuvent écrire**, à condition que la transaction du stockage soit exclusive (`for update` ci-dessus). L'appel à l'adapter a lieu hors de toute transaction : un fournisseur lent ne tient donc aucun verrou.
+- **Délais.** Un adapter qui met plus de 10 secondes reçoit la réponse `timeout`. Réglez `timeoutMs`, ou `timeouts` par cloud pour un fournisseur lent par nature. En Python et en Rust, les adapters portent leurs propres délais.
+
+</details>
+
 La porte `contained` vous y tient. Un fichier de la zone edge, ou d'aucune zone, qui importe une action, une fonction du domaine ou un faux cloud fait échouer la vérification :
 
 ```text

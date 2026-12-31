@@ -1,9 +1,17 @@
 """Production runtime: the same kernel, real adapters.
 
-    load state -> kernel.dispatch -> save state + outbox -> run effects -> dispatch replies
+    one transaction:  read saved -> kernel.dispatch -> write state + pending effects + counter
+    then, outside it: call the adapter of each pending effect
+    one transaction:  dispatch the reply and remove the effect from the pending list
 
-Commands are processed one at a time, so the state has a single writer. An adapter is a
-callable `adapter(effect) -> result`; raising means "failed", `TimeoutError` means "timeout".
+A crash between two transactions loses nothing: the effect is still pending, and
+`recover()` delivers it again. Delivery is therefore "at least once": adapters must use
+`effect["key"]` to make a repeated call harmless.
+
+An adapter is a callable `adapter(effect) -> result`; raising means "failed",
+`TimeoutError` means "timeout". Adapters own their timeouts.
+
+What a store saves is one dict: {"state": ..., "outbox": [effects], "seq": int}.
 """
 import threading
 import time
@@ -14,18 +22,37 @@ _REPLY_PRINCIPAL = {"kind": "system", "id": "crux:reply"}
 
 
 class MemoryStore:
-    """For tests and demos. A real store must save state and outbox atomically."""
+    """For tests and demos.
+
+    One store holds one state: one tenant, one order, one document. For many states,
+    create one store per key, and one runtime per store.
+
+    A real store implements `transact(step)`: read what is saved, call
+    `step(saved) -> (save, value)`, write `save` unless it is None, return `value`.
+    The read and the write must be atomic and exclusive (in SQL: one transaction that
+    locks the row). `step` has no side effect and may be called again after a conflict.
+    """
 
     def __init__(self):
-        self.state = None
-        self.outbox = []
+        self.saved = None
 
-    def load(self):
-        return self.state
+    def transact(self, step):
+        save, value = step(self.saved)
+        if save is not None:
+            self.saved = save
+        return value
 
-    def save(self, state, outbox):
-        self.state = state
-        self.outbox = list(outbox)
+    @property
+    def state(self):
+        return self.saved["state"] if self.saved else None
+
+    @property
+    def outbox(self):
+        return list(self.saved["outbox"]) if self.saved else []
+
+    @property
+    def seq(self):
+        return self.saved["seq"] if self.saved else 0
 
 
 class Runtime:
@@ -35,7 +62,6 @@ class Runtime:
         self._store = store
         self._log = log
         self._now = now or (lambda: int(time.time() * 1000))
-        self._seq = 0
         self._lock = threading.Lock()
 
     def _call(self, item):
@@ -49,31 +75,57 @@ class Runtime:
         except Exception as error:  # an adapter failure is data for the reply action
             return {"key": item["key"], "status": "error", "result": str(error)}
 
+    def _apply(self, command, answered=None):
+        """One transaction: removes an answered effect from the pending list, then dispatches.
+
+        Returns None when the effect was no longer pending: another process answered it
+        first, and its reply must not be applied twice.
+        """
+        def step(saved):
+            before = saved or {"state": self._app.init(), "outbox": [], "seq": 0}
+            outbox = [item for item in before["outbox"] if item["key"] != answered]
+            if answered is not None and len(outbox) == len(before["outbox"]):
+                return None, None
+            if command is None:
+                return {**before, "outbox": outbox}, None
+            seq = before["seq"] + 1
+            result = dispatch(self._app, before["state"], command, {"now": self._now(), "seq": seq})
+            pending = {item["key"] for item in outbox}
+            added = [item for item in result["effects"] if item["key"] not in pending]
+            return {"state": result["state"], "outbox": outbox + added, "seq": seq}, result
+
+        result = self._store.transact(step)
+        if result and self._log:
+            for record in result["logs"]:
+                self._log(record)
+        return result
+
+    def _deliver(self, batch):
+        while batch:
+            replies = [(item, self._call(item)) for item in batch]
+            batch = []
+            for item, reply in replies:
+                command = {"action": item["reply"], "input": reply, "who": _REPLY_PRINCIPAL} if item.get("reply") else None
+                result = self._apply(command, answered=item["key"])
+                if result:
+                    batch.extend(result["effects"])
+
     def dispatch(self, command):
         """Returns once the command and every effect and reply it triggered are processed."""
         with self._lock:
-            queue = [command]
-            answer = None
-            while queue:
-                current = queue.pop(0)
-                state = self._store.load()
-                if state is None:
-                    state = self._app.init()
-                self._seq += 1
-                result = dispatch(self._app, state, current, {"now": self._now(), "seq": self._seq})
-                self._store.save(result["state"], result["effects"])
-                if self._log:
-                    for record in result["logs"]:
-                        self._log(record)
-                if answer is None:
-                    answer = {"outcome": result["outcome"], "denied": result["denied"]}
-                for item in result["effects"]:
-                    reply = self._call(item)
-                    if item.get("reply"):
-                        queue.append({"action": item["reply"], "input": reply, "who": _REPLY_PRINCIPAL})
-                if result["effects"]:
-                    self._store.save(result["state"], [])
-            return answer
+            result = self._apply(command)
+            self._deliver(result["effects"])
+            return {"outcome": result["outcome"], "denied": result["denied"]}
+
+    def recover(self):
+        """Delivers the effects a previous process left pending. Returns how many.
+
+        Call it when a process starts, and on a schedule if processes are short-lived.
+        """
+        with self._lock:
+            pending = self._store.transact(lambda saved: (None, list(saved["outbox"]) if saved else []))
+            self._deliver(pending)
+            return len(pending)
 
 
 def create_runtime(app, adapters, store=None, log=None, now=None) -> Runtime:

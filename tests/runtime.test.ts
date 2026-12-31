@@ -54,6 +54,49 @@ test('production runtime: a failing adapter becomes an "error" reply, a slow one
   assert.equal(slow.peek()!.status, 'timeout');
 });
 
+test('production runtime: an effect left pending by a crash is delivered again by recover()', async () => {
+  type State = { status: string; tries: number };
+  const store = memoryStore<State>();
+  const calls: string[] = [];
+  const bank = async (effect: Effect) => (calls.push(effect.key), 'receipt');
+  // The process dies after the provider answered and before the answer is saved.
+  let transactions = 0;
+  const dying = { transact: ((step) => (++transactions === 2 ? Promise.reject(new Error('process died')) : store.transact(step))) as typeof store.transact };
+  await assert.rejects(createRuntime(app, { store: dying, adapters: { bank } }).dispatch({ action: 'pay', who: owner }), /process died/);
+  assert.equal(store.peek()!.status, 'waiting');
+  assert.deepEqual(store.outbox().map((effect) => effect.key), ['p1'], 'the effect survives the crash');
+
+  const restarted = createRuntime(app, { store, adapters: { bank } });
+  assert.equal(await restarted.recover(), 1);
+  assert.equal(store.peek()!.status, 'ok');
+  assert.deepEqual(store.outbox(), []);
+  assert.deepEqual(calls, ['p1', 'p1'], 'delivered at least once, with the same idempotency key');
+  assert.equal(await restarted.recover(), 0);
+});
+
+test('production runtime: ctx.seq continues across runtimes, and a reply is applied once', async () => {
+  type State = { status: string; tries: number };
+  const store = memoryStore<State>();
+  const adapters = { bank: async () => 'receipt' };
+  await createRuntime(app, { store, adapters }).dispatch({ action: 'pay', who: owner });
+  assert.equal(store.seq(), 2, 'the command and its reply');
+  await createRuntime(app, { store, adapters }).dispatch({ action: 'pay', who: owner });
+  assert.equal(store.seq(), 4, 'a new runtime does not start again from zero');
+
+  // Two processes recover the same pending effect: only one reply may be applied.
+  await store.transact((saved) => ({ save: { ...saved!, outbox: [{ cloud: 'bank', op: 'pay', key: 'p9', input: { amount: 5 }, reply: 'done' }] }, value: null }));
+  await Promise.all([createRuntime(app, { store, adapters }).recover(), createRuntime(app, { store, adapters }).recover()]);
+  assert.equal(store.seq(), 5);
+  assert.deepEqual(store.outbox(), []);
+});
+
+test('production runtime: a slow provider can have its own timeout', async () => {
+  const store = memoryStore<{ status: string; tries: number }>();
+  const bank = () => new Promise<string>((resolve) => setTimeout(() => resolve('late'), 60));
+  await createRuntime(app, { store, timeoutMs: 5, timeouts: { bank: 2_000 }, adapters: { bank } }).dispatch({ action: 'pay', who: owner });
+  assert.equal(store.peek()!.status, 'ok');
+});
+
 test('zones: first match wins, hidden files are control, unknown files need a human', () => {
   const zone = (file: string) => classify(DEFAULT_CONFIG, file);
   assert.equal(zone('.github/workflows/ci.yml'), 'control');

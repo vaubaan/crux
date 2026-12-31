@@ -232,3 +232,16 @@ test('crux init refuses an unknown stack', () => {
   const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
   assert.equal(spawnSync(process.execPath, [cli, 'init', path.join(os.tmpdir(), 'crux-never'), '--stack', 'cobol'], { encoding: 'utf8' }).status, 2);
 });
+
+// --- production runtimes of the other languages -----------------------------------------------
+test('Python: the production runtime recovers pending effects and keeps its counter', { skip: !python }, () => {
+  const tests = fileURLToPath(new URL('../../python/tests', import.meta.url));
+  const run = spawnSync('python3', ['-I', '-B', '-m', 'unittest', 'discover', '-s', tests], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+});
+
+test('Rust: the production runtime recovers pending effects and keeps its counter', { skip: !rust }, () => {
+  const manifest = fileURLToPath(new URL('../../rust/crux/Cargo.toml', import.meta.url));
+  const run = spawnSync('cargo', ['test', '--manifest-path', manifest], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr.split('\n').slice(-15).join('\n'));
+});
