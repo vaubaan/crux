@@ -134,7 +134,7 @@ export function renderReport(evidence: Evidence, lang: Lang = 'en'): string {
   const t = TEXT[lang];
   const v = evidence.verdict;
   const reasons = evidence.reasons.map((reason) => `<li>${esc(reason[lang])}</li>`).join('');
-  const newOnes = new Set(evidence.newQuestions);
+  const newOnes = new Set(evidence.newQuestions.map((question) => question.fingerprint));
   const questions = evidence.questions.length
     ? evidence.questions.map((mutant) => question(mutant, newOnes.has(mutant.fingerprint), t)).join('')
     : `<p class="soft">${t.noQuestions}</p>`;

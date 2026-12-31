@@ -41,6 +41,21 @@ test('a behavior change that breaks no law still needs a review', () => {
   assert.match(evidence.behavior.firstDifference!.head, /already_reserved/);
 });
 
+test('a new question says where it is and what the defect changes', () => {
+  const evidence = scenario(() => edit(repo, 'src/actions/reserve.ts', "return { state: office, outcome: 'duplicate' };", "return { state: office, outcome: 'duplicate', log: [{ event: 'duplicate_reservation', ticketId: input.ticketId }] };"), true);
+  assert.ok(evidence.verdict === 'review' || evidence.verdict === 'human', why(evidence));
+  const fresh = evidence.newQuestions.filter((question) => question.before.includes('duplicate_reservation'));
+  assert.ok(fresh.length > 0, JSON.stringify(evidence.newQuestions));
+  for (const question of fresh) {
+    assert.deepEqual(Object.keys(question).sort(), ['before', 'change', 'file', 'fingerprint', 'line', 'op']);
+    assert.equal(question.file, 'src/actions/reserve.ts');
+    assert.equal(question.line, 16);
+    assert.ok(question.op.length > 0 && question.change.length > 0);
+    assert.ok(evidence.questions.some((open) => open.fingerprint === question.fingerprint), 'the same question, with its witness, is in questions');
+  }
+  assert.match(renderReport(evidence, 'en'), /duplicate_reservation/);
+});
+
 test('a change that breaks a law is blocked', () => {
   const evidence = scenario(() => edit(repo, 'src/actions/reserve.ts', 'seatsTaken(office) >= office.capacity', 'seatsTaken(office) > office.capacity'));
   assert.equal(evidence.verdict, 'blocked', why(evidence));

@@ -173,7 +173,8 @@ Les défauts ne sont placés que dans les fonctions des fichiers de la zone pure
 | `score` | Valeurs pour la tête et la base |
 | `coverage` | Taux `head` et `base` ; `uncovered.head` et `uncovered.base`, les instructions jamais exécutées ; `lost`, les instructions exécutées sur la base qui ne le sont plus, à leur ligne dans la tête |
 | `strengthened` | Réglages relevés par le changement, avec les valeurs de la base et de la tête ; les deux côtés ont tourné avec |
-| `questions`, `newQuestions` | Questions ouvertes avec leur exécution témoin ; empreintes absentes de la base |
+| `questions` | Questions ouvertes avec leur exécution témoin |
+| `newQuestions` | Questions absentes de la base, sous la forme `{ fingerprint, file, line, op, before, change }` : l'empreinte survit aux déplacements de lignes, `file` et `line` sont ceux de la tête, `before` est le texte source que le défaut remplace et `change` ce qu'il devient. L'exécution témoin est dans `questions`, sous la même empreinte |
 | `warnings` | Ce qui mérite un regard dans la tête sans changer le verdict, comme dans `crux check --json` ; chacun est aussi une raison |
 | `policy` | La matrice « qui peut faire quoi » et ses changements |
 | `rulesFrom` | `base`, ou `head` quand la base n'a pas encore de configuration |

@@ -173,7 +173,8 @@ Defects are placed only inside functions of pure-zone files. Loops carry an iter
 | `score` | Values for head and base |
 | `coverage` | `head` and `base` ratios; `uncovered.head` and `uncovered.base`, the statements that never ran; `lost`, the statements that ran on the base and no longer run, at their head line |
 | `strengthened` | Settings the change raised, with the base and head values; both sides ran with them |
-| `questions`, `newQuestions` | Open questions with their witness run; fingerprints absent from the base |
+| `questions` | Open questions with their witness run |
+| `newQuestions` | Questions absent from the base, as `{ fingerprint, file, line, op, before, change }`: the fingerprint survives line moves, `file` and `line` are on the head, `before` is the source text the defect replaces and `change` what it becomes. The witness run is in `questions`, under the same fingerprint |
 | `warnings` | What deserves a look in the head without changing the verdict, as in `crux check --json`; each one is also a reason |
 | `policy` | The who-may-do-what matrix and its changes |
 | `rulesFrom` | `base`, or `head` when the base has no configuration yet |

@@ -32,6 +32,18 @@ export interface ChangedFile {
   readonly route: Route;
 }
 
+/** An open question absent from the base. `fingerprint` survives line moves; the rest locates it on the head. */
+export interface NewQuestion {
+  readonly fingerprint: string;
+  readonly file: string;
+  readonly line: number;
+  /** Mutation operator, e.g. "boundary" or "empty-list". */
+  readonly op: string;
+  /** Source text the defect replaces, and what it becomes. */
+  readonly before: string;
+  readonly change: string;
+}
+
 export interface Evidence {
   readonly schema: 'crux-evidence/1';
   readonly project: string;
@@ -67,8 +79,8 @@ export interface Evidence {
   readonly strengthened: { setting: string; base: number; head: number }[];
   /** Behavior changes no law noticed. Each one is a question for a human. */
   readonly questions: MutantReport[];
-  /** Questions that did not exist on the base. */
-  readonly newQuestions: string[];
+  /** Questions that did not exist on the base, with where they are and what the defect changes. */
+  readonly newQuestions: NewQuestion[];
   /** What deserves a look in the head without changing the verdict: a law that uses pure code. */
   readonly warnings: string[];
   readonly policy: { matrix: RunnerReport['matrix']; changes: { action: string; persona: string; base: string; head: string }[] };
@@ -397,7 +409,9 @@ export function runPr(opts: { projectDir: string; base: string; mutation?: boole
 
   const questions = (head.report.mutation?.mutants ?? []).filter((mutant) => mutant.status === 'survived');
   const known = new Set((base?.report.mutation?.mutants ?? []).filter((m) => m.status === 'survived' || m.status === 'accepted').map((m) => m.fingerprint));
-  const newQuestions = base ? questions.filter((q) => !known.has(q.fingerprint)).map((q) => q.fingerprint) : [];
+  const newQuestions: NewQuestion[] = base
+    ? questions.filter((q) => !known.has(q.fingerprint)).map(({ fingerprint, file, line, op, before, change }) => ({ fingerprint, file, line, op, before, change }))
+    : [];
 
   const changes: Evidence['policy']['changes'] = [];
   const headMatrix = head.report.matrix;
