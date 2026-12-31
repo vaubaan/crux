@@ -2,7 +2,7 @@
 
 [Home](../../README.md) · [1 Tour](./1-start.md) · [2 Adopt](./2-adopt.md) · **3 Concepts** · [4 Reference](./4-reference.md) · [5 Trust](./5-trust.md) · [Français](../fr/3-concepts.md)
 
-Six ideas, each on one screen. Open the drawers when you want the detail.
+Eight ideas, each on one screen. Open the drawers when you want the detail.
 
 ## Zones
 
@@ -103,8 +103,37 @@ The zones of the changed files set a minimum. Evidence then raises it, never low
 <summary>Details</summary>
 
 - Inside the sandbox a pure file may import pure and spec files; a spec file may import spec and pure files; a sim file may import sim, pure and spec files. Edge, control, docs and unknown files cannot be loaded at all.
-- Packages must be listed in `sandbox.allowPackages`. Node built-ins are never available to project code.
+- Packages must be listed in `sandbox.allowPackages`. Node built-ins are never available to project code; in Python a short list of standard modules is (`json`, `math`, `re`, `dataclasses`, `decimal`...), and the rest is refused.
 - Tripwires report the statement that was running: `Date.now() reads the wall clock at src/actions/reserve.ts:16`.
 - After the runs, a few seeds are replayed. A different result means state is kept somewhere outside the application state.
+
+</details>
+
+## Containment
+
+![The app is the only door](../assets/en/08-contained.svg)
+
+<details>
+<summary>Details</summary>
+
+- The sandbox proves things about the code it runs. Containment asks the opposite question: does the rest of the code use it?
+- Files in the edge zone, and files in no zone, are read without being run. If one imports a pure file or a sim file, the `contained` gate fails and names both files. Importing spec files is expected: that is how the entry point gets the app.
+- In TypeScript, type-only imports do not count. In Rust, paths written in the code (`crate::actions::...`) count as well as `use` lines.
+- The gate also prints the share of source lines per zone. There is no threshold on it: it is there to be read, and to be compared from one month to the next.
+- What it cannot see: logic that is rewritten in a handler instead of imported, and imports built from strings at run time. Edge files are always reviewed, and that review is what covers those.
+
+</details>
+
+## Languages
+
+![One engine, three languages](../assets/en/07-languages.svg)
+
+<details>
+<summary>Details</summary>
+
+- The engine, the mutation measure, the comparison with the base and the verdict exist once. An application answers a small set of requests in JSON: describe yourself, dispatch this command, check these laws, let this fake handle this effect, list the scenarios.
+- The kernel — guard, run, vet, mask — exists in each language, because it must also run in production. The three kernels are kept in step by a test: the three ticket-box examples must produce the same runs on the same seeds.
+- Each language is instrumented in its own syntax: the TypeScript compiler API, Python's `ast` module, and `syn` for Rust. A Rust defect that does not type-check is switched off and the build repeated.
+- Numbers cross the boundary as JSON numbers. Keep amounts in integers, as you would anyway.
 
 </details>

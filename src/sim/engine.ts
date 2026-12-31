@@ -6,11 +6,12 @@
  * defined by the engine (nothing in flight and a state fixpoint), never by the harness.
  */
 import { createHash } from 'node:crypto';
-import { canonical, dispatch, fieldLevels, sensitiveValues } from '../core/kernel.js';
+import { canonical, dispatch, fieldLevels, sensitiveValues, type DispatchResult } from '../core/kernel.js';
 import {
   brand,
   CruxError,
   type AppDef,
+  type Command,
   type Effect,
   type Json,
   type JsonObject,
@@ -49,6 +50,11 @@ export interface SimDef<S> {
   readonly scenarios: (world: World<S>) => readonly Candidate[];
   /** Background jobs to run while settling (reconcilers, sweepers). */
   readonly settle?: (world: World<S>) => readonly Candidate[];
+  /**
+   * Replaces the built-in kernel. Used when the application is written in another
+   * language: its own kernel, the one that runs in production, handles the command.
+   */
+  readonly dispatch?: (state: S, command: Command, clock: { now: number; seq: number }) => DispatchResult<S>;
 }
 
 export function defineFake<C>(def: FakeDef<C>): FakeDef<C> {
@@ -256,7 +262,8 @@ function runSeed<S>(sim: SimDef<S>, seed: number, opts: SimOptions, out: SimResu
     const input = message.input;
     sensitiveValues(input, levels, tainted);
     const before = canonical(state);
-    const result = dispatch(app, state, { action: message.action, input, who: message.who, tenant: message.tenant }, { now, seq });
+    const command: Command = { action: message.action, input, who: message.who, tenant: message.tenant };
+    const result = sim.dispatch ? sim.dispatch(state, command, { now, seq }) : dispatch(app, state, command, { now, seq });
     state = result.state;
     const after = canonical(state);
     const tally = (out.actions[message.action] ??= { applied: 0, denied: 0 });

@@ -1,0 +1,15 @@
+[package]
+name = "ticket-box"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+# cdylib: the verifier builds the crate to WebAssembly. rlib: your own binaries link it.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+crux = { package = "vaubaan-crux", path = "../../rust/crux" }
+indexmap = { version = "2", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }

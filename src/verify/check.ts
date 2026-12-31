@@ -1,10 +1,11 @@
 /** Turns a sandbox report into gates: each one is a plain yes/no with a reason. */
+import { containment, type Containment } from './contain.js';
 import { runSandbox } from './sandbox.js';
 import type { RunnerReport } from './protocol.js';
 import type { CruxConfig } from './zones.js';
 
 export interface Gate {
-  readonly id: 'loads' | 'laws' | 'pure' | 'deterministic' | 'not-vacuous' | 'coverage' | 'score';
+  readonly id: 'loads' | 'laws' | 'pure' | 'deterministic' | 'not-vacuous' | 'coverage' | 'score' | 'contained';
   readonly ok: boolean;
   readonly detail: string;
 }
@@ -17,6 +18,8 @@ export interface CheckResult {
   readonly score: number | null;
   /** Share of pure-zone statements executed by the simulation (0..1). */
   readonly coverage: number | null;
+  /** Static view of what lives inside and outside the container. */
+  readonly containment?: Containment;
 }
 
 const pct = (value: number): string => `${Math.round(value * 100)}%`;
@@ -84,5 +87,18 @@ export function evaluate(report: RunnerReport, config: CruxConfig, mutation: boo
 }
 
 export function runCheck(projectDir: string, config: CruxConfig, mutation = true): CheckResult {
-  return evaluate(runSandbox({ root: projectDir, config, mutation }), config, mutation);
+  const result = evaluate(runSandbox({ root: projectDir, config, mutation }), config, mutation);
+  if (!result.report.ok) return result;
+  const found = containment(projectDir, config);
+  const total = Object.values(found.lines).reduce((a, b) => a + b, 0) || 1;
+  const share = (...zones: string[]): string => pct(zones.reduce((sum, zone) => sum + (found.lines[zone] ?? 0), 0) / total);
+  const gate: Gate = {
+    id: 'contained',
+    ok: found.bypass.length === 0,
+    detail: found.bypass.length === 0
+      ? `no code outside the container reaches the logic directly; source lines: ${share('pure')} verified, ${share('spec', 'sim')} rules and simulation, ${share('edge')} edge, ${share('unknown')} outside every zone`
+      : `code outside the container reaches the logic without going through the app: ${found.bypass.join('; ')}`,
+  };
+  const gates = [...result.gates, gate];
+  return { ...result, gates, ok: gates.every((entry) => entry.ok), containment: found };
 }

@@ -1,0 +1,7 @@
+[project]
+name = "ticket-box"
+version = "0.1.0"
+requires-python = ">=3.10"
+# The Crux package for Python: the kernel and the production runtime, no dependency.
+# Until it is on an index, install it from the verifier: pip install <npm prefix>/@vaubaan/crux/python
+dependencies = ["vaubaan-crux"]

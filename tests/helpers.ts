@@ -7,11 +7,25 @@ import { fileURLToPath } from 'node:url';
 export const EXAMPLE = fileURLToPath(new URL('../../examples/ticket-box', import.meta.url));
 
 /** Copies the example project to a fresh temporary directory. */
-export function copyExample(): string {
+export function copyExample(source = EXAMPLE): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crux-test-'));
-  fs.cpSync(EXAMPLE, dir, { recursive: true, filter: (source) => !source.includes('crux-out') });
+  const skip = /crux-out|[\\/]target([\\/]|$)|__pycache__/;
+  fs.cpSync(source, dir, { recursive: true, filter: (file) => !skip.test(file) });
   return fs.realpathSync(dir);
 }
+
+export const PYTHON_EXAMPLE = fileURLToPath(new URL('../../examples/ticket-box-python', import.meta.url));
+export const RUST_EXAMPLE = fileURLToPath(new URL('../../examples/ticket-box-rust', import.meta.url));
+const SDK = fileURLToPath(new URL('../../rust/crux', import.meta.url));
+
+/** The Rust example in a temporary directory, with its Crux dependency made absolute. */
+export function copyRustExample(): string {
+  const dir = copyExample(RUST_EXAMPLE);
+  edit(dir, 'Cargo.toml', 'path = "../../rust/crux"', `path = ${JSON.stringify(SDK)}`);
+  return dir;
+}
+
+export const has = (command: string): boolean => spawnSync(command, ['--version'], { encoding: 'utf8' }).status === 0;
 
 export function edit(dir: string, file: string, from: string, to: string): void {
   const full = path.join(dir, file);
@@ -27,8 +41,7 @@ export function git(dir: string, ...args: string[]): string {
 }
 
 /** The example as a git repository with one commit on `main`. */
-export function exampleRepo(): string {
-  const dir = copyExample();
+export function exampleRepo(dir = copyExample()): string {
   git(dir, 'init', '-q', '-b', 'main');
   git(dir, 'add', '-A');
   git(dir, 'commit', '-q', '-m', 'base');

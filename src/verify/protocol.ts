@@ -9,6 +9,15 @@ export interface RunnerJob {
   readonly mutation: boolean;
   /** Random token echoed with the report, so simulated code cannot forge one. */
   readonly nonce?: string;
+  /** Python projects: absolute path of the interpreter. */
+  readonly python?: string;
+  /** Rust projects: what the build step produced. */
+  readonly rust?: {
+    readonly wasm: string;
+    readonly registry: { statements: unknown[]; mutants: unknown[] };
+    readonly orphans: unknown[];
+    readonly purity: { what: string; file: string; line: number }[];
+  };
 }
 
 export type MutantStatus = 'killed' | 'survived' | 'accepted' | 'inert' | 'unreached' | 'skipped';

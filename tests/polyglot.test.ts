@@ -1,0 +1,234 @@
+/**
+ * Python and Rust projects, driven by the same engine as TypeScript ones.
+ *
+ * The three ticket-box examples are the same application. Run on the same seeds they
+ * must produce the same behavior, step for step: that is the conformance test of the
+ * Python and Rust kernels against the TypeScript one.
+ */
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { runCheck, type CheckResult } from '../src/verify/check.js';
+import { runPr } from '../src/verify/pr.js';
+import { loadConfig } from '../src/verify/zones.js';
+import { copyExample, copyRustExample, edit, EXAMPLE, exampleRepo, has, PYTHON_EXAMPLE, RUST_EXAMPLE } from './helpers.js';
+
+const python = has('python3');
+const rust = has('cargo');
+const failing = (result: CheckResult): string => result.gates.filter((gate) => !gate.ok).map((gate) => `${gate.id}: ${gate.detail}`).join(' | ');
+const check = (dir: string, mutation = false): CheckResult => runCheck(dir, loadConfig(dir), mutation);
+
+/** Copies an example, applies edits, runs the check, and cleans up. */
+function changed(copy: () => string, change: (dir: string) => void): CheckResult {
+  const dir = copy();
+  try {
+    change(dir);
+    return check(dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+let reference: CheckResult | undefined;
+const typescript = (): CheckResult => (reference ??= check(EXAMPLE));
+
+for (const [name, dir, available] of [['Python', PYTHON_EXAMPLE, python], ['Rust', RUST_EXAMPLE, rust]] as const) {
+  test(`${name}: the example is green and behaves exactly like the TypeScript one`, { skip: !available }, () => {
+    const result = check(dir);
+    assert.ok(result.ok, failing(result));
+    const mine = result.report.sim!;
+    const theirs = typescript().report.sim!;
+    assert.equal(mine.stepsRun, theirs.stepsRun);
+    assert.deepEqual(mine.digests, theirs.digests, 'same seeds, same behavior, step for step');
+    assert.deepEqual(result.report.matrix, typescript().report.matrix, 'same who-may-do-what matrix');
+  });
+}
+
+// --- Python -----------------------------------------------------------------------------
+const PY_RUN = '    """Holds a seat and asks the payment provider to charge the buyer."""';
+const pythonWith = (inject: string, header = ''): CheckResult =>
+  changed(() => copyExample(PYTHON_EXAMPLE), (dir) => {
+    if (inject) edit(dir, 'src/actions/reserve.py', PY_RUN, `${PY_RUN}\n    ${inject}`);
+    if (header) fs.writeFileSync(path.join(dir, 'src/actions/reserve.py'), `${header}\n${fs.readFileSync(path.join(dir, 'src/actions/reserve.py'), 'utf8')}`);
+  });
+
+const pythonCases: [string, string, string, RegExp][] = [
+  ['a denied standard module', '', 'import os', /import denied.*"os"/],
+  ['a denied module imported inside a function', 'import socket', '', /import denied.*"socket"/],
+  ['__import__ by name', '__import__("subprocess")', '', /import denied.*"subprocess"/],
+  ['a fake imported from verified code', '', 'from clouds.payments.fake import payments_fake', /"pure" file may not import a "sim" file/],
+  ['an adapter imported from verified code', '', 'from clouds.payments.adapter import payments_adapter', /"pure" file may not import a "edge" file/],
+  ['an undeclared package', '', 'import requests', /import denied.*"requests"/],
+  ['the clock reached through another module', 'import typing; typing.sys.modules["time"].time()', '', /time\.time\(\) reads the wall clock/],
+  ['datetime.now', 'import datetime; datetime.datetime.now()', '', /wall clock/],
+  ['randomness reached through another module', 'import typing; typing.sys.modules["random"].random()', '', /not seeded/],
+  ['print', 'print("x")', '', /print\(\) bypasses masked logging/],
+  ['open', 'open("/etc/hostname")', '', /open\(\) touches the filesystem/],
+  ['a process started through another module', 'import typing; typing.sys.modules["os"].system("true")', '', /os\.system starts a process/],
+  ['eval', 'eval("1")', '', /eval\(\) runs code the verifier cannot see/],
+];
+for (const [name, inject, header, expected] of pythonCases) {
+  test(`Python: ${name} is refused or reported`, { skip: !python }, () => {
+    const result = pythonWith(inject, header);
+    assert.equal(result.ok, false);
+    assert.match(failing(result), expected);
+  });
+}
+
+test('Python: hidden state outside the app state is caught by the replay check', { skip: !python }, () => {
+  const result = pythonWith('global CALLS; CALLS += 1\n    if CALLS % 7 == 0:\n        return step(office, "sold_out")', 'CALLS = 0');
+  assert.equal(result.ok, false);
+  assert.match(failing(result), /deterministic|laws/);
+});
+
+test('Python: mutation testing finds the same open question as in TypeScript', { skip: !python }, () => {
+  const result = check(PYTHON_EXAMPLE, true);
+  assert.ok(result.ok, failing(result));
+  assert.ok(result.score !== null && result.score >= 0.7, `score ${result.score}`);
+  const survivors = result.report.mutation!.mutants.filter((mutant) => mutant.status === 'survived');
+  assert.ok(survivors.some((mutant) => mutant.file === 'src/actions/erase.py' && mutant.op === 'guard'), 'erasing one buyer may wipe the others');
+});
+
+test('Python: a behavior-preserving refactor merges automatically, a broken law is blocked', { skip: !python }, () => {
+  const dir = exampleRepo(copyExample(PYTHON_EXAMPLE));
+  try {
+    edit(dir, 'src/actions/reserve.py', '    if seats_taken(office) >= office["capacity"]:', '    full = seats_taken(office) >= office["capacity"]\n    if full:');
+    const refactor = runPr({ projectDir: dir, base: 'main', mutation: false });
+    assert.equal(refactor.verdict, 'auto', JSON.stringify(refactor.reasons));
+    edit(dir, 'src/actions/reserve.py', 'full = seats_taken(office) >= office["capacity"]', 'full = seats_taken(office) > office["capacity"]');
+    assert.equal(runPr({ projectDir: dir, base: 'main', mutation: false }).verdict, 'blocked');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// --- Rust -------------------------------------------------------------------------------
+const RS_RUN = 'fn run(mut office: BoxOffice, input: Value, _ctx: &Ctx) -> Step<BoxOffice> {';
+const rustWith = (inject: string, header = ''): CheckResult =>
+  changed(copyRustExample, (dir) => {
+    if (inject) edit(dir, 'src/actions/reserve.rs', RS_RUN, `${RS_RUN}\n    ${inject}`);
+    if (header) fs.writeFileSync(path.join(dir, 'src/actions/reserve.rs'), `${header}\n${fs.readFileSync(path.join(dir, 'src/actions/reserve.rs'), 'utf8')}`);
+  });
+
+const rustCases: [string, string, string, RegExp][] = [
+  ['the wall clock', 'let _ = std::time::SystemTime::now();', '', /SystemTime reads the wall clock/],
+  ['the filesystem', 'let _ = std::fs::read("/etc/hostname");', '', /std::fs touches the filesystem/],
+  ['println', 'println!("x");', '', /println!\(\) bypasses masked logging/],
+  ['unsafe code', 'let _ = unsafe { *(&1u8 as *const u8) };', '', /unsafe code is not available/],
+  ['a fake used from verified code', '', 'use crate::clouds::payments::fake::payments_fake;', /"pure" file may not use a "sim" file/],
+];
+for (const [name, inject, header, expected] of rustCases) {
+  test(`Rust: ${name} is refused or reported`, { skip: !rust }, () => {
+    const result = rustWith(inject, header);
+    assert.equal(result.ok, false);
+    assert.match(failing(result), expected);
+  });
+}
+
+test('Rust: a module that asks its host for anything is not loaded', () => {
+  // The smallest module with one import: (import "env" "leak" (func)).
+  const bytes = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 1, 4, 1, 0x60, 0, 0, 2, 12, 1, 3, 0x65, 0x6e, 0x76, 4, 0x6c, 0x65, 0x61, 0x6b, 0, 0];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crux-wasm-'));
+  try {
+    const wasm = path.join(dir, 'app.wasm');
+    fs.writeFileSync(wasm, Buffer.from(bytes));
+    const job = { root: dir, config: loadConfig(RUST_EXAMPLE), mutation: false, nonce: 'n', rust: { wasm, registry: { statements: [], mutants: [] }, orphans: [], purity: [] } };
+    const runner = fileURLToPath(new URL('../src/verify/runner-wasm.js', import.meta.url));
+    const out = spawnSync(process.execPath, [runner], { input: JSON.stringify(job), encoding: 'utf8' }).stdout;
+    const report = JSON.parse(out.slice(out.lastIndexOf('@@CRUX-REPORT@@n:') + 17)) as { ok: boolean; error: { kind: string; message: string } };
+    assert.equal(report.ok, false);
+    assert.equal(report.error.kind, 'import_denied');
+    assert.match(report.error.message, /env\.leak/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Rust: a panic is a crash the laws see, and the run goes on', { skip: !rust }, () => {
+  const result = rustWith('if input["ticketId"] == "t3" { panic!("boom"); }');
+  assert.equal(result.ok, false);
+  assert.match(failing(result), /crux\/no-crash\] panic: boom/);
+});
+
+test('Rust: mutation testing finds the same open question as in TypeScript', { skip: !rust }, () => {
+  const result = check(RUST_EXAMPLE, true);
+  assert.ok(result.ok, failing(result));
+  assert.ok(result.score !== null && result.score >= 0.7, `score ${result.score}`);
+  const survivors = result.report.mutation!.mutants.filter((mutant) => mutant.status === 'survived');
+  assert.ok(survivors.some((mutant) => mutant.file === 'src/actions/erase.rs' && mutant.op === 'guard'), 'erasing one buyer may wipe the others');
+});
+
+test('Rust: a behavior-preserving refactor merges automatically, a broken law is blocked', { skip: !rust }, () => {
+  const dir = exampleRepo(copyRustExample());
+  try {
+    edit(dir, 'src/actions/reserve.rs', '    if seats_taken(&office) >= office.capacity {', '    let full = seats_taken(&office) >= office.capacity;\n    if full {');
+    const refactor = runPr({ projectDir: dir, base: 'main', mutation: false });
+    assert.equal(refactor.verdict, 'auto', JSON.stringify(refactor.reasons));
+    edit(dir, 'src/actions/reserve.rs', 'let full = seats_taken(&office) >= office.capacity;', 'let full = seats_taken(&office) > office.capacity;');
+    assert.equal(runPr({ projectDir: dir, base: 'main', mutation: false }).verdict, 'blocked');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// --- containment: code outside the container must go through the app ----------------------
+test('TypeScript: a handler that calls an action directly is reported', () => {
+  const result = changed(copyExample, (dir) => {
+    fs.mkdirSync(path.join(dir, 'src/surface'));
+    fs.writeFileSync(path.join(dir, 'src/surface/http.ts'), "import { reserve } from '../actions/reserve.js';\nexport const shortcut = reserve.run;\n");
+  });
+  assert.equal(result.ok, false);
+  assert.match(failing(result), /contained: .*src\/surface\/http\.ts imports src\/actions\/reserve\.ts \(pure\)/);
+});
+
+test('TypeScript: importing only types from the logic is not a bypass', () => {
+  const result = changed(copyExample, (dir) => {
+    fs.mkdirSync(path.join(dir, 'src/surface'));
+    fs.writeFileSync(path.join(dir, 'src/surface/http.ts'), "import type { BoxOffice } from '../domain/tickets.js';\nexport type Seen = BoxOffice;\n");
+  });
+  assert.ok(result.ok, failing(result));
+});
+
+test('Python: a handler that calls an action directly is reported', { skip: !python }, () => {
+  const result = changed(() => copyExample(PYTHON_EXAMPLE), (dir) => {
+    fs.mkdirSync(path.join(dir, 'src/surface'));
+    fs.writeFileSync(path.join(dir, 'src/surface/http.py'), 'from actions.reserve import reserve\n\nshortcut = reserve.run\n');
+  });
+  assert.equal(result.ok, false);
+  assert.match(failing(result), /contained: .*src\/surface\/http\.py imports src\/actions\/reserve\.py \(pure\)/);
+});
+
+test('Rust: a handler that calls an action directly is reported', { skip: !rust }, () => {
+  const result = changed(copyRustExample, (dir) => {
+    fs.appendFileSync(path.join(dir, 'src/surface/start.rs'), '\npub fn shortcut() -> &\'static str { crate::actions::reserve::reserve().name }\n');
+  });
+  assert.equal(result.ok, false);
+  assert.match(failing(result), /contained: .*src\/surface\/start\.rs imports src\/actions\/reserve\.rs \(pure\)/);
+});
+
+// --- crux init ----------------------------------------------------------------------------
+for (const [stack, available] of [['ts', true], ['python', python], ['rust', rust]] as const) {
+  test(`crux init --stack ${stack} creates a project that is green`, { skip: !available }, () => {
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'crux-init-'));
+    try {
+      const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
+      const dir = path.join(parent, 'shop');
+      const created = spawnSync(process.execPath, [cli, 'init', dir, '--stack', stack], { encoding: 'utf8' });
+      assert.equal(created.status, 0, created.stderr);
+      assert.ok(fs.existsSync(path.join(dir, '.gitignore')) && fs.existsSync(path.join(dir, 'AGENTS.md')));
+      const result = check(fs.realpathSync(dir));
+      assert.ok(result.ok, failing(result));
+    } finally {
+      fs.rmSync(parent, { recursive: true, force: true });
+    }
+  });
+}
+
+test('crux init refuses an unknown stack', () => {
+  const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
+  assert.equal(spawnSync(process.execPath, [cli, 'init', path.join(os.tmpdir(), 'crux-never'), '--stack', 'cobol'], { encoding: 'utf8' }).status, 2);
+});

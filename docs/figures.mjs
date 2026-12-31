@@ -267,6 +267,69 @@ function adoption(t) {
 // ---------------------------------------------------------------------------------------
 // Text, in both languages
 // ---------------------------------------------------------------------------------------
+// ---------------------------------------------------------------------------------------
+// Figure 7 — one engine, three languages
+// ---------------------------------------------------------------------------------------
+function languages(t) {
+  const y = 104;
+  const engine = card({ x: 32, y, w: W - 64, title: t.engine[0], body: t.engine[1], tone: 'accent' });
+  let body = engine.draw();
+  const gap = 16;
+  const cw = (W - 64 - 2 * gap) / 3;
+  const y2 = y + engine.h + 56;
+  const apps = t.stacks.map((s, i) => card({ x: 32 + i * (cw + gap), y: y2, w: cw, title: s[0], body: s[1], tag: s[2], tone: 'plain' }));
+  const r1 = row(apps);
+  body += r1.svg;
+  for (let i = 0; i < 3; i++) {
+    const cx = 32 + i * (cw + gap) + cw / 2;
+    body += arrow(cx - 12, y + engine.h + 4, cx - 12, y2 - 4) + arrow(cx + 12, y2 - 4, cx + 12, y + engine.h + 4);
+    body += note(cx + 24, y + engine.h + 26, t.wire, cw / 2 - 30, { size: 12 }).svg;
+  }
+  const y3 = y2 + r1.h + 14;
+  const boxes = t.stacks.map((s, i) => card({ x: 32 + i * (cw + gap), y: y3, w: cw, title: t.contained, body: s[3], tone: 'blocked' }));
+  const r2 = row(boxes);
+  body += r2.svg;
+  const y4 = y3 + r2.h + 14;
+  const tools = t.stacks.map((s, i) => card({ x: 32 + i * (cw + gap), y: y4, w: cw, title: t.tooling, code: s[4], tone: 'auto' }));
+  const r3 = row(tools);
+  body += r3.svg;
+  const foot = note(32, y4 + r3.h + 28, t.foot, W - 64);
+  return frame(t.title, t.subtitle, body + foot.svg, y4 + r3.h + 28 + foot.h + 12, t.desc);
+}
+
+// ---------------------------------------------------------------------------------------
+// Figure 8 — containment: the app is the only door
+// ---------------------------------------------------------------------------------------
+function contained(t) {
+  const y = 104;
+  const gap = 70;
+  const cw = (W - 64 - 2 * gap) / 3;
+  const cards = [
+    card({ x: 32, y, w: cw, title: t.outside[0], body: t.outside[1], tag: 'edge', tone: 'review' }),
+    card({ x: 32 + cw + gap, y, w: cw, title: t.door[0], body: t.door[1], tag: 'spec', tone: 'human' }),
+    card({ x: 32 + 2 * (cw + gap), y, w: cw, title: t.inside[0], body: t.inside[1], tag: 'pure', tone: 'auto' }),
+  ];
+  const r = row(cards);
+  let body = r.svg;
+  body += arrow(32 + cw + 4, y + r.h / 2, 32 + cw + gap - 4, y + r.h / 2);
+  body += arrow(32 + 2 * cw + gap + 4, y + r.h / 2, 32 + 2 * (cw + gap) - 4, y + r.h / 2);
+  // The forbidden shortcut: from the edge straight to the logic, under the row.
+  const by = y + r.h + 46;
+  const x1 = 32 + cw / 2;
+  const x2 = 32 + 2 * (cw + gap) + cw / 2;
+  body += `<path d="M${x1} ${y + r.h + 4}V${by}H${x2}V${y + r.h + 6}" fill="none" stroke="${TONE.blocked.ink}" stroke-width="1.6" stroke-dasharray="6 5" marker-end="url(#tip)"/>`;
+  body += note(W / 2, by - 9, t.shortcut, 520, { anchor: 'middle', color: TONE.blocked.ink, weight: 650 }).svg;
+  const y2 = by + 30;
+  const half = (W - 64 - 16) / 2;
+  const bottom = row([
+    card({ x: 32, y: y2, w: half, title: t.bad[0], body: t.bad[1], code: t.bad[2], tone: 'blocked' }),
+    card({ x: 32 + half + 16, y: y2, w: half, title: t.good[0], body: t.good[1], code: t.good[2], tone: 'auto' }),
+  ]);
+  body += bottom.svg;
+  const foot = note(32, y2 + bottom.h + 28, t.foot, W - 64);
+  return frame(t.title, t.subtitle, body + foot.svg, y2 + bottom.h + 28 + foot.h + 12, t.desc);
+}
+
 const TEXT = {
   en: {
     idea: {
@@ -366,7 +429,34 @@ const TEXT = {
         ['Run crux pr in CI', 'Report-only at first: read verdicts next to your usual reviews.', '1 hour', 'Reviews that start from a one-page report.'],
         ['Turn on auto-merge', 'Only for the auto verdict, with CODEOWNERS on spec and control.', '1 hour', 'Refactors that merge without a human in the loop.'],
       ],
-      foot: 'Coming from Crux v1? The folder layout stays the same; syncs/ becomes actions/, the harness becomes sim.ts, and PR title prefixes disappear.',
+      foot: 'The same five steps apply in TypeScript, Python and Rust: only the file extensions and the package manager change.',
+    },
+    languages: {
+      title: 'One engine, three languages',
+      subtitle: 'The engine that injects faults and judges is the same for every project. Your code, and the kernel it goes through, stay in your language: what is simulated is what runs in production.',
+      desc: 'One simulation engine drives applications written in TypeScript, Python or Rust through JSON requests.',
+      engine: ['The Crux engine (one implementation)', 'Picks the scenarios, loses and duplicates messages, decides when things have settled, compares base and head, counts the defects your laws catch, and computes the verdict. It never trusts what the application says about itself.'],
+      wire: 'dispatch, laws, fakes: plain JSON',
+      contained: 'How it is contained',
+      tooling: 'Your usual tooling',
+      stacks: [
+        ['TypeScript', 'Your actions and laws, plus the Crux kernel for TypeScript. Loaded in the same process as the engine.', '.ts', 'A Node process with the permission model on. Imports are resolved by zone; clock, randomness and console are tripwires.', 'npm install -D @vaubaan/crux\nimport { defineApp } from\n  \'@vaubaan/crux\''],
+        ['Python', 'Your actions and laws, plus the Crux kernel for Python. A separate interpreter answers the engine.', '.py', 'An isolated interpreter with an empty environment. Imports are filtered by zone, and an audit hook refuses sockets, processes and file writes.', 'pip install vaubaan-crux\nfrom crux import define_app'],
+        ['Rust', 'Your actions and laws, plus the Crux crate. Compiled to one WebAssembly module.', '.rs', 'A WebAssembly module that imports nothing: there is no clock, file or socket to call. Zone crossings are refused before the build.', 'cargo add vaubaan-crux\nuse crux::App;'],
+      ],
+      foot: 'The three ticket-box examples are the same application. On the same 150 seeds they produce the same runs, step for step: the test suite checks it.',
+    },
+    contained: {
+      title: 'The app is the only door',
+      subtitle: 'Verified logic is only worth something if production actually goes through it. Crux reads the imports of the code it does not simulate, and measures how much of the code is inside.',
+      desc: 'Code outside the container must reach the logic through the app; a direct import is reported.',
+      outside: ['Outside the container', 'HTTP handlers, workers, adapters, the entry point. Not simulated, always reviewed.'],
+      door: ['The app', 'runtime.dispatch(...) runs every action through guard, run, vet and mask. The app is a spec file: a human approves what it wires.'],
+      inside: ['Inside the container', 'Actions and domain logic. Simulated, mutated, compared with the base.'],
+      shortcut: 'a direct import skips permissions, effect checks and masking',
+      bad: ['Reported by the "contained" gate', 'A handler that imports an action, a domain helper or a fake.', 'src/surface/http.ts imports\n  src/actions/reserve.ts (pure)'],
+      good: ['Also printed: where the code lives', 'A codebase that keeps its logic in handlers shows a small verified share and a large edge share.', 'source lines: 37% verified,\n  57% rules and simulation, 6% edge'],
+      foot: 'This check reads imports. It does not see logic that is rewritten outside the container instead of imported: the share of lines and the review of edge files are what cover that.',
     },
   },
   fr: {
@@ -467,7 +557,34 @@ const TEXT = {
         ['Lancer crux pr en CI', "D'abord en lecture seule : lisez les verdicts à côté de vos relectures habituelles.", '1 heure', "Des relectures qui partent d'un rapport d'une page."],
         ["Activer l'auto-merge", 'Uniquement pour le verdict auto, avec CODEOWNERS sur spec et control.', '1 heure', 'Des refactors qui fusionnent sans humain dans la boucle.'],
       ],
-      foot: "Vous venez de Crux v1 ? L'arborescence reste la même ; syncs/ devient actions/, le harness devient sim.ts, et les préfixes de titre de PR disparaissent.",
+      foot: "Les cinq mêmes étapes valent en TypeScript, en Python et en Rust : seuls changent les extensions de fichiers et le gestionnaire de paquets.",
+    },
+    languages: {
+      title: 'Un moteur, trois langages',
+      subtitle: "Le moteur qui injecte les pannes et qui juge est le même pour tous les projets. Votre code, et le noyau qu'il traverse, restent dans votre langage : ce qui est simulé est ce qui tourne en production.",
+      desc: 'Un seul moteur de simulation pilote des applications écrites en TypeScript, Python ou Rust par des requêtes JSON.',
+      engine: ['Le moteur Crux (une seule implémentation)', "Choisit les scénarios, perd et duplique des messages, décide quand le système est au repos, compare la base et le changement, compte les défauts que vos lois détectent et calcule le verdict. Il ne croit jamais ce que l'application dit d'elle-même."],
+      wire: 'dispatch, lois, faux clouds : du JSON',
+      contained: 'Comment il est confiné',
+      tooling: 'Votre outillage habituel',
+      stacks: [
+        ['TypeScript', 'Vos actions et vos lois, avec le noyau Crux pour TypeScript. Chargés dans le même processus que le moteur.', '.ts', "Un processus Node avec le modèle de permissions activé. Les imports sont résolus par zone ; horloge, aléa et console sont des fils-pièges.", 'npm install -D @vaubaan/crux\nimport { defineApp } from\n  \'@vaubaan/crux\''],
+        ['Python', 'Vos actions et vos lois, avec le noyau Crux pour Python. Un interpréteur séparé répond au moteur.', '.py', "Un interpréteur isolé, à l'environnement vide. Les imports sont filtrés par zone, et un hook d'audit refuse sockets, processus et écritures de fichiers.", 'pip install vaubaan-crux\nfrom crux import define_app'],
+        ['Rust', 'Vos actions et vos lois, avec la crate Crux. Compilés en un seul module WebAssembly.', '.rs', "Un module WebAssembly qui n'importe rien : il n'existe ni horloge, ni fichier, ni socket à appeler. Les franchissements de zone sont refusés avant la compilation.", 'cargo add vaubaan-crux\nuse crux::App;'],
+      ],
+      foot: "Les trois exemples ticket-box sont la même application. Sur les mêmes 150 graines, ils produisent les mêmes exécutions, pas à pas : la suite de tests le vérifie.",
+    },
+    contained: {
+      title: "L'app est la seule porte",
+      subtitle: "Une logique vérifiée ne vaut que si la production passe réellement par elle. Crux lit les imports du code qu'il ne simule pas, et mesure quelle part du code est à l'intérieur.",
+      desc: "Le code hors du conteneur doit atteindre la logique par l'app ; un import direct est signalé.",
+      outside: ['Hors du conteneur', "Handlers HTTP, workers, adapters, point d'entrée. Non simulés, toujours relus."],
+      door: ["L'app", "runtime.dispatch(...) fait passer chaque action par guard, run, vet et mask. L'app est un fichier spec : un humain approuve ce qu'elle câble."],
+      inside: ['Dans le conteneur', 'Actions et logique métier. Simulées, mutées, comparées à la base.'],
+      shortcut: 'un import direct saute les permissions, le contrôle des effets et le masquage',
+      bad: ['Signalé par la porte « contained »', 'Un handler qui importe une action, une fonction du domaine ou un faux cloud.', 'src/surface/http.ts imports\n  src/actions/reserve.ts (pure)'],
+      good: ['Affiché aussi : où vit le code', 'Une base de code qui garde sa logique dans les handlers montre une petite part vérifiée et une grande part edge.', 'source lines: 37% verified,\n  57% rules and simulation, 6% edge'],
+      foot: "Ce contrôle lit les imports. Il ne voit pas une logique réécrite hors du conteneur au lieu d'être importée : c'est la part de lignes et la relecture des fichiers edge qui couvrent ce cas.",
     },
   },
 };
@@ -479,6 +596,8 @@ const FIGURES = [
   ['04-simulation', simulation, 'simulation'],
   ['05-sandbox', sandbox, 'sandbox'],
   ['06-adoption', adoption, 'adoption'],
+  ['07-languages', languages, 'languages'],
+  ['08-contained', contained, 'contained'],
 ];
 
 for (const lang of ['en', 'fr']) {

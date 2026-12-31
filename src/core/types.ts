@@ -1,4 +1,4 @@
-/** Public data model of Crux v2. Everything that crosses a boundary is plain JSON. */
+/** Public data model of Crux. Everything that crosses a boundary is plain JSON. */
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type JsonObject = { [key: string]: Json };
@@ -143,7 +143,7 @@ export class CruxError extends Error {
   }
 }
 
-const BRAND = Symbol.for('crux.v2.brand');
+const BRAND = Symbol.for('crux.brand');
 
 export function brand<T extends object>(value: T, kind: string): T {
   Object.defineProperty(value, BRAND, { value: kind, enumerable: false });

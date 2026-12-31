@@ -51,6 +51,8 @@ src/
   sim.ts            scénarios              (sim)
 ```
 
+L'arborescence est la même avec des fichiers `.py` ou `.rs`. Le langage se lit sur l'extension de l'entrée `sim` de `crux.config.json`. En Rust, `src/lib.rs` et les fichiers `mod.rs` de `clouds/` sont aussi des fichiers spec, et les lois tiennent en général dans un seul fichier, `src/laws.rs`.
+
 Donnez à l'agent les lois et cette consigne : *rends `npx crux check` vert sans rien modifier dans la zone spec*. La boucle est rapide, quelques secondes par exécution sur l'exemple, donc l'agent peut itérer seul.
 
 Trois choses remontent généralement pendant cette étape :
@@ -59,13 +61,40 @@ Trois choses remontent généralement pendant cette étape :
 2. **Les entrées cachées.** Un `Date.now()` ou une lecture d'environnement est signalé avec fichier et ligne. Remplacez-le par `ctx.now`, ou passez la valeur dans l'entrée de l'action.
 3. **Les questions.** `npx crux questions` liste les comportements qu'aucune loi ne couvre. Apportez-les à la personne qui a écrit les lois.
 
-Votre code existant appelle le nouveau flux par le runtime de production :
+Votre code existant appelle le nouveau flux par le runtime de production, et seulement par lui :
 
 ```ts
 import { createRuntime } from '@vaubaan/crux';
 const runtime = createRuntime(app, { adapters, store });
 await runtime.dispatch({ action: 'ticket.reserve', input, who });
 ```
+
+<details>
+<summary><strong>Le même appel en Python et en Rust</strong></summary>
+
+```python
+from crux import create_runtime
+runtime = create_runtime(app, adapters={"payments": payments_adapter(url, key)}, store=store)
+runtime.dispatch({"action": "ticket.reserve", "input": input, "who": who})
+```
+
+```rust
+use crux::{create_runtime, Command};
+let mut runtime = create_runtime(app(), vec![("payments", payments)], store, Box::new(now));
+runtime.dispatch(command)?;   // un crux::Command : action, input, who, tenant
+```
+
+Chaque langage a son propre noyau et son propre runtime, installés avec son gestionnaire de paquets. Le vérificateur est la même commande pour les trois.
+
+</details>
+
+La porte `contained` vous y tient. Un fichier de la zone edge, ou d'aucune zone, qui importe une action, une fonction du domaine ou un faux cloud fait échouer la vérification :
+
+```text
+  FAIL contained      code outside the container reaches the logic without going through the app: src/surface/http.ts imports src/actions/reserve.ts (pure)
+```
+
+La même ligne indique où vivent vos lignes de code. Au début d'une migration, la part vérifiée est petite et la part edge est grande ; voir la première grandir, c'est savoir que la migration est réelle.
 
 <details>
 <summary><strong>Si votre arborescence est différente</strong></summary>
@@ -90,12 +119,13 @@ Les zones que vous ne listez pas gardent leurs valeurs par défaut. Lancez `npx 
 
 ## Étape 4 — Lancer `crux pr` en CI, en lecture seule (une heure)
 
-Copiez `.github/workflows/crux.yml` depuis le projet de départ et retirez le job `merge` pour l'instant. Chaque PR reçoit alors un verdict et un rapport en artefact de build. Lisez-les à côté de vos relectures habituelles pendant une ou deux semaines, et voyez si vous êtes d'accord.
+Copiez `.github/workflows/crux.yml` depuis le projet de départ de votre langage et retirez le job `merge` pour l'instant. Chaque PR reçoit alors un verdict et un rapport en artefact de build. Lisez-les à côté de vos relectures habituelles pendant une ou deux semaines, et voyez si vous êtes d'accord.
 
 Deux détails de ce workflow comptent :
 
 - Le job de vérification a `contents: read` et aucun secret.
-- Crux est installé depuis le fichier de verrouillage de la branche de **base**, scripts d'installation désactivés : une PR ne peut pas remplacer son propre juge.
+- Crux est installé depuis le fichier de verrouillage de la branche de **base** (TypeScript) ou à une version fixée dans le fichier de workflow (Python, Rust), scripts d'installation désactivés : une PR ne peut pas remplacer son propre juge.
+- En Rust, la compilation exécute les scripts de build et les macros de vos dépendances avant que le bac à sable ne démarre. C'est pourquoi `Cargo.toml`, `Cargo.lock` et `build.rs` sont des fichiers de contrôle : les modifier demande un humain.
 
 ## Étape 5 — Activer l'auto-merge (une heure)
 
@@ -112,17 +142,3 @@ Le projet de départ contient un `AGENTS.md`. Les trois phrases qui comptent :
 - Lance `npx crux check` avant d'ouvrir une PR ; il doit être vert.
 - `npx crux zone <fichier>` te dit ce qu'exige un changement sur un fichier.
 - Ne modifie jamais un fichier spec pour faire passer un contrôle. Dis plutôt ce qui te gêne.
-
-## Vous venez de Crux v1
-
-| v1 | v2 |
-|---|---|
-| `syncs/` | `actions/` |
-| `domain/policies.ts` | `policy.ts` |
-| `harness.ts` avec `generateActions`, `isSettled`, gestion des pannes | `sim.ts` avec `scenarios` et `settle`. Les pannes et le « calme » appartiennent au moteur. |
-| Préfixes de titre `[LAW]`, `[IMPL]`, `[REFACTOR]` | Aucun. Le verdict est calculé depuis le diff. |
-| `crux lint` (`ARCH-001..012`) | Remplacé par le bac à sable. Il n'y a plus de linter. |
-| `crux verify`, `crux diff`, `crux pr-check`, `crux board` | `crux check` et `crux pr` |
-| État avec `Map`, `Date`, instances de classe | JSON simple uniquement |
-| Effets exécutés par votre `executeEffect` | Les effets sont des données ; les réponses reviennent comme actions |
-| Portages Python et Rust | Non disponibles |

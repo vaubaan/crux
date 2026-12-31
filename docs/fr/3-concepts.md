@@ -2,7 +2,7 @@
 
 [Accueil](../../README.fr.md) · [1 Visite](./1-start.md) · [2 Adopter](./2-adopt.md) · **3 Concepts** · [4 Référence](./4-reference.md) · [5 Confiance](./5-trust.md) · [English](../en/3-concepts.md)
 
-Six idées, chacune sur un écran. Ouvrez les tiroirs quand vous voulez le détail.
+Huit idées, chacune sur un écran. Ouvrez les tiroirs quand vous voulez le détail.
 
 ## Les zones
 
@@ -103,8 +103,37 @@ Le « comportement » est la suite complète des résultats, effets, logs masqu�
 <summary>Détails</summary>
 
 - Dans le bac à sable, un fichier pure peut importer des fichiers pure et spec ; un fichier spec, des fichiers spec et pure ; un fichier sim, des fichiers sim, pure et spec. Les fichiers edge, control, docs et unknown ne peuvent pas être chargés du tout.
-- Les paquets doivent figurer dans `sandbox.allowPackages`. Les modules intégrés de Node ne sont jamais accessibles au code du projet.
+- Les paquets doivent figurer dans `sandbox.allowPackages`. Les modules intégrés de Node ne sont jamais accessibles au code du projet ; en Python, une courte liste de modules standard l'est (`json`, `math`, `re`, `dataclasses`, `decimal`...), et le reste est refusé.
 - Les fils-pièges signalent l'instruction en cours : `Date.now() reads the wall clock at src/actions/reserve.ts:16`.
 - Après les exécutions, quelques graines sont rejouées. Un résultat différent signifie qu'un état est conservé ailleurs que dans l'état de l'application.
+
+</details>
+
+## Le confinement
+
+![L'app est la seule porte](../assets/fr/08-contained.svg)
+
+<details>
+<summary>Détails</summary>
+
+- Le bac à sable prouve des choses sur le code qu'il exécute. Le confinement pose la question inverse : le reste du code s'en sert-il ?
+- Les fichiers de la zone edge, et ceux d'aucune zone, sont lus sans être exécutés. Si l'un d'eux importe un fichier pure ou sim, la porte `contained` échoue et nomme les deux fichiers. Importer des fichiers spec est attendu : c'est ainsi que le point d'entrée obtient l'app.
+- En TypeScript, les imports de types seuls ne comptent pas. En Rust, les chemins écrits dans le code (`crate::actions::...`) comptent autant que les lignes `use`.
+- La porte affiche aussi la part de lignes de code par zone. Aucun seuil ne s'y applique : elle est là pour être lue, et comparée d'un mois sur l'autre.
+- Ce qu'elle ne voit pas : une logique réécrite dans un handler au lieu d'être importée, et les imports construits à partir de chaînes à l'exécution. Les fichiers edge sont toujours relus, et c'est cette relecture qui couvre ces cas.
+
+</details>
+
+## Les langages
+
+![Un moteur, trois langages](../assets/fr/07-languages.svg)
+
+<details>
+<summary>Détails</summary>
+
+- Le moteur, la mesure par mutation, la comparaison avec la base et le verdict n'existent qu'une fois. Une application répond à un petit jeu de requêtes en JSON : décris-toi, exécute cette commande, vérifie ces lois, fais traiter cet effet par ce faux cloud, liste les scénarios.
+- Le noyau — guard, run, vet, mask — existe dans chaque langage, parce qu'il doit aussi tourner en production. Un test garde les trois noyaux alignés : les trois exemples ticket-box doivent produire les mêmes exécutions sur les mêmes graines.
+- Chaque langage est instrumenté dans sa propre syntaxe : l'API du compilateur TypeScript, le module `ast` de Python, et `syn` pour Rust. Un défaut Rust qui ne passe pas le typage est désactivé et la compilation relancée.
+- Les nombres traversent la frontière comme des nombres JSON. Gardez les montants en entiers, comme vous le feriez de toute façon.
 
 </details>

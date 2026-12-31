@@ -1,0 +1,14 @@
+[package]
+name = "vaubaan-crux"
+version = "0.1.0"
+edition = "2021"
+description = "Crux for Rust: define actions, laws and clouds, and run them in production with the same kernel the verifier simulates."
+license = "MIT"
+
+[lib]
+name = "crux"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }

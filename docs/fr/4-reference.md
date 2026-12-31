@@ -6,13 +6,19 @@
 
 | Commande | Ce qu'elle fait | Code de sortie |
 |---|---|---|
-| `crux init <dir>` | Crée le projet de départ | 0 |
-| `crux check [dir] [--no-mutation] [--json]` | Exécute les sept portes sur l'arbre courant | 0 vert, 1 sinon |
+| `crux init <dir> [--stack ts\|python\|rust]` | Crée le projet de départ dans le langage demandé (`ts` par défaut) | 0 |
+| `crux check [dir] [--no-mutation] [--json]` | Exécute les huit portes sur l'arbre courant | 0 vert, 1 sinon |
 | `crux questions [dir]` | Liste les comportements qu'aucune loi ne couvre | 0 vert, 1 sinon |
 | `crux pr [dir] --base <ref> [--out <dir>] [--lang en\|fr] [--no-mutation] [--json]` | Calcule le verdict de l'arbre de travail par rapport à `<ref>` ; écrit `evidence.json` et `report.html` dans `crux-out/` | 0 sauf blocked |
 | `crux zone <fichier...>` | Affiche la zone de chaque fichier et ce qu'exige un changement | 0 |
 
 `crux pr` compare l'arbre de travail, fichiers non validés et non suivis compris, à la base commune de `<ref>` et `HEAD`. Dans GitHub Actions, il écrit aussi `verdict=<valeur>` dans les sorties de l'étape.
+
+| Le projet est en | La machine doit aussi avoir | Réglage |
+|---|---|---|
+| TypeScript | — | |
+| Python | Python 3.10 ou plus récent, sous Linux ou macOS | `CRUX_PYTHON` désigne l'interpréteur (`python3` par défaut) |
+| Rust | cargo et la cible `wasm32-unknown-unknown` | `CRUX_CACHE` désigne le cache de compilation (`~/.cache/crux` par défaut) |
 
 ## `crux.config.json`
 
@@ -31,23 +37,23 @@
 
 | Clé | Sens | Défaut |
 |---|---|---|
-| `sim` | Module dont l'export par défaut est `defineSim(...)` | `src/sim.ts` |
+| `sim` | L'entrée de la simulation. Son extension choisit le langage : un module `.ts` dont l'export par défaut est `defineSim(...)`, un module `.py` avec une variable `sim`, ou un fichier `.rs` d'une crate qui appelle `crux::export!` | `src/sim.ts` |
 | `zones.<zone>` | Globs (`*`, `**`, `?`). Une zone que vous listez remplace son défaut | voir ci-dessous |
 | `simulation.seeds` / `steps` / `faultRate` | Exécutions, étapes par exécution, probabilité de panne par effet | 150 / 24 / 0,3 |
 | `mutation.seeds` | Exécutions par défaut injecté | 40 |
 | `mutation.budgetMs` | Limite de temps pour tous les défauts ; le reste est signalé comme non évalué | 60000 |
 | `gates.minScore` / `minCoverage` | Planchers des portes score et couverture | 0,6 / 0,8 |
-| `sandbox.allowPackages` | Paquets npm que le code vérifié peut importer | aucun |
+| `sandbox.allowPackages` | Paquets que le code vérifié peut importer (npm ou Python). En Rust, les dépendances sont celles de `Cargo.toml`, un fichier de contrôle | aucun |
 | `accept` | Questions acceptées par une personne, par empreinte, avec la raison | aucune |
 
 Zones par défaut, testées dans cet ordre :
 
 | Zone | Globs |
 |---|---|
-| control | `.*`, `.*/**`, `**/AGENTS.md`, `**/CLAUDE.md`, `CODEOWNERS`, `crux.config.json`, `**/package.json`, fichiers de verrouillage, `**/tsconfig*.json`, `Dockerfile*`, `Makefile`, `scripts/**` |
-| spec | `src/laws/**`, `src/policy.ts`, `src/app.ts`, `src/clouds/*/contract.ts`, `src/platform/**` |
-| sim | `src/sim.ts`, `src/sim/**`, `src/clouds/*/fake.ts`, `tests/**`, `**/*.test.ts` |
-| edge | `src/clouds/*/adapter.ts`, `src/surface/**`, `src/workers/**`, `src/main.ts` |
+| control | `.*`, `.*/**`, `**/AGENTS.md`, `**/CLAUDE.md`, `CODEOWNERS`, `crux.config.json`, manifestes et fichiers de verrouillage (`package.json`, `pyproject.toml`, `requirements*.txt`, `setup.py`, `Cargo.toml`, `Cargo.lock`...), `**/tsconfig*.json`, `**/build.rs`, `**/rust-toolchain*`, `Dockerfile*`, `Makefile`, `scripts/**` |
+| spec | `src/laws/**`, `src/laws.*`, `src/policy.*`, `src/app.*`, `src/lib.rs`, `src/clouds/*/contract.*`, `src/clouds/mod.rs`, `src/clouds/*/mod.rs`, `src/platform/**` |
+| sim | `src/sim.*`, `src/sim/**`, `src/clouds/*/fake.*`, `tests/**`, `**/*.test.ts`, `**/test_*.py` |
+| edge | `src/clouds/*/adapter.*`, `src/surface/**`, `src/workers/**`, `src/main.*` |
 | pure | `src/actions/**`, `src/domain/**` |
 | docs | `docs/**`, `**/*.md`, `LICENSE` |
 
@@ -62,6 +68,7 @@ Zones par défaut, testées dans cet ordre :
 | `not-vacuous` | Il y a au moins une loi, chaque loi a été évaluée, chaque action a réussi au moins une fois |
 | `coverage` | La part d'instructions pure exécutées atteint `minCoverage` |
 | `score` | Le score de contrainte atteint `minScore` |
+| `contained` | Aucun fichier de la zone edge ou hors de toute zone n'importe un fichier pure ou sim. Son détail donne la part de lignes de code par zone |
 
 ## API applicative
 
@@ -89,6 +96,42 @@ createRuntime(app, { adapters, store, log?, now?, timeoutMs? })   // production
 
 Les identifiants de loi commençant par `crux/` sont réservés.
 
+<details>
+<summary><strong>Python</strong> — <code>from crux import ...</code></summary>
+
+```python
+define_app(name=, tenant=, init=, actions=, policy=, personas=, open=, clouds=, fields=, laws=)
+@action("ticket.reserve", "Reserve a seat")      # def reserve(state, input, ctx): return step(state, "reserved", effects=[...])
+define_cloud(name=, about=, ops=, fields=)
+@law("no-overselling", "We never hold more seats than the venue has.")   # def check(world): return True or "why not"
+define_fake(init=, handle=)                      # handle(cloud, effect) -> {"cloud": ..., "result": ..., "events": [...]}
+define_sim(app=, fakes=, scenarios=, settle=)    # le module sim l'expose sous le nom `sim`
+create_runtime(app, adapters, store=None, log=None, now=None)   # production
+```
+
+L'état, les principaux, les effets et les étapes sont des dicts et des listes ordinaires. `effect(cloud=, op=, key=, input=, reply=)`, `allow("pourquoi")` et `deny("pourquoi")` les construisent. Ajoutez `when="settled"` à `@law` pour une loi au repos. L'exemple fait référence : [`examples/ticket-box-python`](../../examples/ticket-box-python).
+
+</details>
+
+<details>
+<summary><strong>Rust</strong> — <code>use crux::...</code></summary>
+
+```rust
+App { name, tenant, init, actions, policy, personas, open, clouds, fields, laws }
+Action { name, about, run }        // fn run(state: S, input: Value, ctx: &Ctx) -> Step<S>
+Step::new(state, "reserved").effects(vec![...])
+Effect::new("payments", "charge", key, json!({ ... })).reply("payment.settled")
+Law { id, statement, when: When::Always | When::Settled, check }   // fn(&World<S>) -> Result<(), String>
+Fake::new(init, handle)            // un modèle typé du fournisseur
+Sim { app, fakes, scenarios, settle }
+crux::export!(crate::sim::sim);    // une fois, dans src/lib.rs
+create_runtime(app, adapters, store, now)   // production
+```
+
+L'état est n'importe quel type `serde` ; `Cargo.toml` doit porter `crate-type = ["cdylib", "rlib"]`. Préférez `IndexMap` à `HashMap` pour un ordre de parcours stable. L'exemple fait référence : [`examples/ticket-box-rust`](../../examples/ticket-box-rust).
+
+</details>
+
 ## Défauts injectés
 
 | Famille | Exemple |
@@ -104,7 +147,7 @@ Les identifiants de loi commençant par `crux/` sont réservés.
 | list-emptied | `[a, b]` devient `[]` |
 | statement-removed | un appel, une affectation ou un `delete` est sauté |
 
-Les défauts ne sont placés que dans les fonctions des fichiers de la zone pure. Les boucles portent un budget d'itérations : un défaut ne peut pas bloquer une exécution.
+Les défauts ne sont placés que dans les fonctions des fichiers de la zone pure. Les boucles portent un budget d'itérations : un défaut ne peut pas bloquer une exécution. Les familles sont les mêmes dans les trois langages, écrites dans chaque syntaxe (`==` et `!=`, `and` et `or`, `not`, `is`, `in` en Python ; `vec![]` en Rust). En Rust, un défaut qui ne compile pas est écarté.
 
 ## `evidence.json`
 
@@ -116,7 +159,7 @@ Les défauts ne sont placés que dans les fonctions des fichiers de la zone pure
 | `floor` | Route la plus stricte exigée par les seules zones |
 | `reasons` | Phrases en anglais et en français |
 | `files` | Chemin, statut, zone et route de chaque fichier modifié |
-| `gates` | Les sept portes avec leur détail |
+| `gates` | Les portes avec leur détail |
 | `behavior` | `identical`, `different` (avec la première étape divergente) ou `no-base` |
 | `diffCoverage` | Lignes exécutables modifiées, combien ont été exécutées, et celles qui ne l'ont pas été |
 | `score`, `coverage` | Valeurs pour la tête et la base |

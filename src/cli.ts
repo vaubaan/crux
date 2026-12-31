@@ -11,6 +11,7 @@ import { classify, loadConfig, ZONE_ROUTE } from './verify/zones.js';
 const HELP = `crux — measured trust for AI-written code
 
   crux init <dir>                 Create a working starter project (the ticket-box example)
+        [--stack ts|python|rust]
   crux check [dir]                Simulate, check purity, and measure the constraint score
         [--no-mutation] [--json]
   crux questions [dir]            List behaviors no law covers (surviving mutants)
@@ -36,7 +37,7 @@ function parse(argv: string[]): Args {
     }
     const name = arg.slice(2);
     const next = argv[i + 1];
-    if (['base', 'out', 'lang'].includes(name) && next !== undefined) {
+    if (['base', 'out', 'lang', 'stack'].includes(name) && next !== undefined) {
       flags[name] = next;
       i++;
     } else {
@@ -78,14 +79,29 @@ function printQuestions(result: CheckResult): void {
   console.log(`\n${survivors.length} open question(s). ${inert} injected defect(s) changed nothing observable (not counted).`);
 }
 
-function init(target: string): number {
-  const template = fileURLToPath(new URL('../../examples/ticket-box', import.meta.url));
+const STACKS = {
+  ts: { name: 'TypeScript', template: 'ticket-box', ignore: ['node_modules', 'dist', 'crux-out'], note: '' },
+  python: { name: 'Python', template: 'ticket-box-python', ignore: ['__pycache__/', '*.pyc', '.venv/', 'crux-out'], note: '\n\nNeeds python3 on the PATH. The Crux package for Python ships with this tool (python/).' },
+  rust: { name: 'Rust', template: 'ticket-box-rust', ignore: ['target/', 'crux-out'], note: '\n\nNeeds cargo and: rustup target add wasm32-unknown-unknown' },
+} as const;
+
+function init(target: string, stack: keyof typeof STACKS): number {
+  const template = fileURLToPath(new URL(`../../examples/${STACKS[stack].template}`, import.meta.url));
   if (fs.existsSync(target) && fs.readdirSync(target).length > 0) {
     console.error(`"${target}" exists and is not empty.`);
     return 2;
   }
-  fs.cpSync(template, target, { recursive: true });
-  console.log(`Created ${target}\n\n  cd ${target}\n  npx crux check        # simulate and measure\n  npx crux questions    # read what no law covers yet`);
+  const skip = /crux-out|[\\/]target([\\/]|$)|__pycache__|Cargo\.lock$/;
+  fs.cpSync(template, target, { recursive: true, filter: (file) => !skip.test(file) });
+  // npm leaves .gitignore files out of packages: write the starter's own.
+  fs.writeFileSync(path.join(target, '.gitignore'), STACKS[stack].ignore.map((entry) => `${entry}\n`).join(''));
+  if (stack === 'rust') {
+    // The starter depends on the Crux crate that ships with this package.
+    const manifest = path.join(target, 'Cargo.toml');
+    const sdk = fileURLToPath(new URL('../../rust/crux', import.meta.url));
+    fs.writeFileSync(manifest, fs.readFileSync(manifest, 'utf8').replace('path = "../../rust/crux"', `path = ${JSON.stringify(sdk)}`));
+  }
+  console.log(`Created ${target} (${STACKS[stack].name})\n\n  cd ${target}\n  npx crux check        # simulate and measure\n  npx crux questions    # read what no law covers yet${STACKS[stack].note}`);
   return 0;
 }
 
@@ -97,8 +113,9 @@ function main(): number {
     return command ? 0 : 2;
   }
   if (command === 'init') {
-    if (!positional[1]) return (console.error('Usage: crux init <dir>'), 2);
-    return init(path.resolve(positional[1]));
+    const stack = typeof flags.stack === 'string' ? flags.stack : 'ts';
+    if (!positional[1] || !(stack in STACKS)) return (console.error('Usage: crux init <dir> [--stack ts|python|rust]'), 2);
+    return init(path.resolve(positional[1]), stack as keyof typeof STACKS);
   }
   const dir = path.resolve(command === 'zone' ? '.' : (positional[1] ?? '.'));
   const mutation = !flags['no-mutation'];

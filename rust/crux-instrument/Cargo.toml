@@ -1,0 +1,21 @@
+[package]
+name = "crux-instrument"
+version = "0.1.0"
+edition = "2021"
+description = "Source instrumentation for Rust projects verified by Crux. Built to WebAssembly and run by the verifier."
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+proc-macro2 = { version = "1", features = ["span-locations"] }
+quote = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+syn = { version = "2", features = ["full", "visit", "visit-mut"] }
+
+[profile.release]
+opt-level = "s"
+strip = true

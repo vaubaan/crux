@@ -1,20 +1,20 @@
-# Crux v2
+# Crux
 
 [English](./README.md) · **Français**
 
 > Une confiance mesurée dans le code écrit par des agents IA.
 
-Quand les agents écrivent l'essentiel du code, deux choses cèdent : personne ne peut lire toutes les PR, et une CI verte ne veut plus dire grand-chose, puisque l'agent qui a écrit le code a aussi écrit les tests. Crux v2 répond à une seule question pour chaque changement — **qui doit regarder ceci, et pourquoi ?** — à partir de preuves qu'il produit lui-même.
+Quand les agents écrivent l'essentiel du code, deux choses cèdent : personne ne peut lire toutes les PR, et une CI verte ne veut plus dire grand-chose, puisque l'agent qui a écrit le code a aussi écrit les tests. Crux répond à une seule question pour chaque changement — **qui doit regarder ceci, et pourquoi ?** — à partir de preuves qu'il produit lui-même.
 
 ![Chaque fichier a une zone. La zone décide qui regarde un changement.](./docs/assets/fr/01-zones.svg)
 
 ## Essayer en deux minutes
 
-Il faut Node 22.15 ou plus récent. Le paquet n'est pas encore publié sur npm : construisez-le depuis ce dépôt (`npm install && npm run build && npm pack`) et installez le `.tgz` obtenu.
+Le vérificateur demande Node 22.15 ou plus récent, quel que soit le langage de votre projet. Rien n'est encore publié : construisez le paquet depuis ce dépôt (`npm install && npm pack`) et installez le `.tgz` obtenu.
 
 ```bash
 npm install --save-dev @vaubaan/crux
-npx crux init shop && cd shop
+npx crux init shop && cd shop     # TypeScript ; ou --stack python, --stack rust
 npx crux check
 ```
 
@@ -26,6 +26,7 @@ npx crux check
   ok   not-vacuous    every law was evaluated and every action succeeded at least once
   ok   coverage       100% of pure statements ran (64/64), minimum 80%
   ok   score          constraint score 79%, minimum 60% (57 caught, 15 not caught, 4 without effect)
+  ok   contained      no code outside the container reaches the logic directly; source lines: 37% verified, 57% rules and simulation, 6% edge, 0% outside every zone
 ```
 
 Faites ensuite un changement et demandez un verdict :
@@ -79,6 +80,27 @@ Des règles comme « pas d'appel réseau dans la logique métier » ne sont pas 
 
 ![On retire les capacités, on ne les surveille pas](./docs/assets/fr/05-sandbox.svg)
 
+### 4. Un contrôle que la production passe bien par le code vérifié
+
+Une logique vérifiée ne vaut rien si un handler l'appelle directement, ou fait le travail lui-même. Crux lit les imports du code qu'il ne simule pas, et indique quelle part du code vit où.
+
+![L'app est la seule porte](./docs/assets/fr/08-contained.svg)
+
+## TypeScript, Python ou Rust
+
+Un seul moteur juge tous les projets. Votre code et le noyau qu'il traverse restent dans votre langage, avec votre outillage habituel.
+
+![Un moteur, trois langages](./docs/assets/fr/07-languages.svg)
+
+| | TypeScript | Python | Rust |
+|---|---|---|---|
+| Démarrer | `crux init shop` | `crux init shop --stack python` | `crux init shop --stack rust` |
+| Il faut aussi | — | Python 3.10 ou plus récent | cargo, et `rustup target add wasm32-unknown-unknown` |
+| Bibliothèque | `@vaubaan/crux` (npm) | `vaubaan-crux`, dans [`python/`](./python) | `vaubaan-crux`, dans [`rust/crux`](./rust/crux) |
+| Exemple | [`examples/ticket-box`](./examples/ticket-box) | [`examples/ticket-box-python`](./examples/ticket-box-python) | [`examples/ticket-box-rust`](./examples/ticket-box-rust) |
+
+Les trois exemples sont la même application, et la suite de tests vérifie qu'ils se comportent à l'identique sur les mêmes 150 graines.
+
 <details>
 <summary><strong>Comment fonctionne la simulation</strong></summary>
 
@@ -89,11 +111,12 @@ Vos vraies actions et votre vraie politique tournent contre de petits modèles e
 </details>
 
 <details>
-<summary><strong>Ce que Crux v2 ne fait pas</strong></summary>
+<summary><strong>Ce que Crux ne fait pas</strong></summary>
 
 - **Il échantillonne, il ne prouve pas.** « Comportement identique » signifie identique sur les exécutions réalisées, chaque ligne modifiée étant couverte. C'est une preuve forte, pas une démonstration mathématique.
 - **Il ne teste pas vos adapters.** Le code qui parle aux vrais services est toujours relu. Garder un faux cloud fidèle au vrai service reste votre travail.
-- **Il ne couvre que TypeScript.** Les portages Python et Rust de la v1 ne sont pas repris.
+- **Les trois langages ne sont pas confinés de la même façon.** Le code Rust devient un module WebAssembly qui ne peut rien appeler. TypeScript tourne sous le modèle de permissions de Node. Python tourne dans un bac à sable interne à l'interpréteur : il arrête les raccourcis, mais ce n'est pas une frontière de sécurité, et il demande Linux ou macOS.
+- **Il ne voit pas une logique réécrite hors du conteneur.** Le contrôle `contained` lit les imports. Un handler qui réimplémente une règle au lieu d'appeler l'app est attrapé par la relecture et par la part de lignes, pas par l'outil.
 - **Le bac à sable limite ce que le code peut atteindre, pas ce qu'il peut calculer.** Le code qui s'y trouve n'a aucun identifiant et ne peut pas sortir, mais il partage un processus avec le moteur de simulation. Voir le [modèle de confiance](./docs/fr/5-trust.md).
 
 </details>
@@ -110,4 +133,4 @@ Vos vraies actions et votre vraie politique tournent contre de petits modèles e
 
 ## État
 
-Version 4.0.0-alpha.0, un prototype. Elle remplace Crux v1 (la ligne 3.x, avec ses portages Python et Rust), qui reste dans l'historique git jusqu'au commit `4749a81`. Les schémas sont générés par `npm run docs:figures`. Les messages de la ligne de commande sont en anglais ; le rapport HTML et les raisons du verdict existent en français (`--lang fr`).
+Version 0.1.0 : une expérimentation, pas une version publiée. Rien n'est encore sur npm, PyPI ou crates.io. Les schémas sont générés par `npm run docs:figures`. Les messages de la ligne de commande sont en anglais ; le rapport HTML et les raisons du verdict existent en français (`--lang fr`).

@@ -3,3 +3,8 @@ dist
 crux-out
 .DS_Store
 *.tsbuildinfo
+target/
+__pycache__/
+*.pyc
+Cargo.lock
+!rust/crux-instrument/Cargo.lock

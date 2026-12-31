@@ -1,0 +1,125 @@
+/**
+ * Containment: is the code that matters actually inside the container?
+ *
+ * Two things are measured on the source tree, without running anything:
+ *
+ *   bypass  a file outside the verified zones (edge, or no zone at all) that imports
+ *           the logic or the fakes directly, instead of going through the app
+ *   share   how many source lines live in each zone, so that a codebase which keeps
+ *           its logic in adapters and handlers shows up as such
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+import { languageOf, SOURCE_EXTENSION, type Lang } from './lang.js';
+import { instrumentRust } from './rust.js';
+import { classify, normalize, type CruxConfig, type Zone } from './zones.js';
+
+const IMPORTS_PY = fileURLToPath(new URL('../../../python/verifier/imports.py', import.meta.url));
+const SKIP = new Set(['node_modules', 'target', 'dist', 'build', '__pycache__', 'venv', 'env', 'crux-out']);
+const OUTSIDE: readonly Zone[] = ['edge', 'unknown'];
+const PROTECTED: readonly Zone[] = ['pure', 'sim'];
+
+export interface Containment {
+  /** "src/surface/http.ts imports src/actions/reserve.ts (pure)" */
+  readonly bypass: string[];
+  /** Non-blank source lines per zone. */
+  readonly lines: Record<string, number>;
+}
+
+function sourceFiles(root: string, lang: Lang): string[] {
+  const out: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.') || SKIP.has(entry.name)) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (SOURCE_EXTENSION[lang].test(entry.name) && !entry.name.endsWith('.d.ts')) out.push(normalize(path.relative(root, full)));
+    }
+  };
+  walk(root);
+  return out.sort();
+}
+
+/** Relative imports of a TypeScript file that survive compilation (type-only imports do not). */
+function typescriptImports(root: string, file: string): string[] {
+  const source = ts.createSourceFile(file, fs.readFileSync(path.join(root, file), 'utf8'), ts.ScriptTarget.ES2022, true);
+  const found: string[] = [];
+  const add = (specifier: ts.Expression | undefined): void => {
+    if (specifier && ts.isStringLiteralLike(specifier) && specifier.text.startsWith('.')) found.push(specifier.text);
+  };
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node)) {
+      const clause = node.importClause;
+      const named = clause?.namedBindings && ts.isNamedImports(clause.namedBindings) ? clause.namedBindings.elements : undefined;
+      const typeOnly = clause?.isTypeOnly || (clause && !clause.name && named && named.length > 0 && named.every((element) => element.isTypeOnly));
+      if (!typeOnly) add(node.moduleSpecifier);
+    } else if (ts.isExportDeclaration(node) && !node.isTypeOnly) {
+      add(node.moduleSpecifier);
+    } else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === 'require'))) {
+      add(node.arguments[0]);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  const resolved: string[] = [];
+  for (const specifier of found) {
+    const wanted = path.resolve(path.dirname(path.join(root, file)), specifier);
+    const tries = [wanted, wanted.replace(/\.js$/, '.ts'), wanted.replace(/\.mjs$/, '.mts'), `${wanted}.ts`, path.join(wanted, 'index.ts')];
+    const hit = tries.find((candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile());
+    if (hit) resolved.push(normalize(path.relative(root, hit)));
+  }
+  return resolved;
+}
+
+function pythonImports(root: string, config: CruxConfig, files: string[]): Record<string, string[]> {
+  const src = path.dirname(path.join(root, config.sim));
+  const res = spawnSync(process.env.CRUX_PYTHON ?? 'python3', ['-I', '-B', IMPORTS_PY], {
+    input: JSON.stringify({ src, files: files.map((file) => path.join(root, file)) }),
+    encoding: 'utf8',
+  });
+  const out: Record<string, string[]> = {};
+  if (res.status !== 0) return out;
+  const raw = JSON.parse(res.stdout) as Record<string, string[]>;
+  for (const file of files) {
+    const targets = new Set<string>();
+    for (const module of raw[path.join(root, file)] ?? []) {
+      const base = path.join(src, ...module.split('.'));
+      for (const candidate of [`${base}.py`, path.join(base, '__init__.py')]) {
+        if (fs.existsSync(candidate)) targets.add(normalize(path.relative(root, candidate)));
+      }
+    }
+    out[file] = [...targets];
+  }
+  return out;
+}
+
+export function containment(root: string, config: CruxConfig): Containment {
+  const lang = languageOf(config);
+  const files = sourceFiles(root, lang);
+  const lines: Record<string, number> = {};
+  const outside: string[] = [];
+  for (const file of files) {
+    const zone = classify(config, file);
+    const count = fs.readFileSync(path.join(root, file), 'utf8').split('\n').filter((line) => line.trim() !== '').length;
+    lines[zone] = (lines[zone] ?? 0) + count;
+    if (OUTSIDE.includes(zone)) outside.push(file);
+  }
+
+  const bypass: string[] = [];
+  if (lang === 'rust') {
+    bypass.push(...instrumentRust(root, config, files).map((entry) => entry.replace(' uses ', ' imports ')));
+  } else {
+    const python = lang === 'python' ? pythonImports(root, config, outside) : {};
+    for (const file of outside) {
+      const targets = lang === 'python' ? python[file] ?? [] : typescriptImports(root, file);
+      for (const target of targets) {
+        const zone = classify(config, target);
+        if (PROTECTED.includes(zone)) bypass.push(`${file} imports ${target} (${zone})`);
+      }
+    }
+  }
+  return { bypass: [...new Set(bypass)].sort(), lines };
+}

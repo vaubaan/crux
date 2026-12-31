@@ -11,9 +11,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { evaluate, type CheckResult, type Gate } from './check.js';
+import { runCheck, type CheckResult, type Gate } from './check.js';
 import type { MutantReport, RunnerReport } from './protocol.js';
-import { runSandbox } from './sandbox.js';
 import { classify, loadConfig, normalize, parseConfig, strictest, ZONE_ROUTE, type CruxConfig, type Route, type Zone } from './zones.js';
 
 export type Verdict = Route | 'blocked';
@@ -170,14 +169,14 @@ export function runPr(opts: { projectDir: string; base: string; mutation?: boole
   });
   const floor = strictest(files.map((file) => file.route));
 
-  const head: CheckResult = evaluate(runSandbox({ root: projectDir, config, mutation }), config, mutation);
+  const head: CheckResult = runCheck(projectDir, config, mutation);
   let base: CheckResult | undefined;
   if (rulesFrom === 'base') {
     const extracted = extractBase(gitRoot, mergeBase, prefix);
     try {
       if (fs.existsSync(path.join(extracted.dir, config.sim))) {
-        const report = runSandbox({ root: extracted.dir, config, mutation });
-        if (report.ok) base = evaluate(report, config, mutation);
+        const result = runCheck(extracted.dir, config, mutation);
+        if (result.report.ok) base = result;
       }
     } finally {
       extracted.cleanup();

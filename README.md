@@ -1,20 +1,20 @@
-# Crux v2
+# Crux
 
 **English** · [Français](./README.fr.md)
 
 > Measured trust for code written by AI agents.
 
-When agents write most of the code, two things break: nobody can read every pull request, and a green CI stops meaning much, because the agent that wrote the code also wrote the tests. Crux v2 answers one question for every change — **who needs to look at this, and why?** — from evidence it produces itself.
+When agents write most of the code, two things break: nobody can read every pull request, and a green CI stops meaning much, because the agent that wrote the code also wrote the tests. Crux answers one question for every change — **who needs to look at this, and why?** — from evidence it produces itself.
 
 ![Every file has a zone. The zone decides who looks at a change.](./docs/assets/en/01-zones.svg)
 
 ## Try it in two minutes
 
-Needs Node 22.15 or newer. The package is not published to npm yet: build it from this repository (`npm install && npm run build && npm pack`) and install the resulting `.tgz`.
+The verifier needs Node 22.15 or newer, whatever the language of your project. Nothing is published yet: build the package from this repository (`npm install && npm pack`) and install the resulting `.tgz`.
 
 ```bash
 npm install --save-dev @vaubaan/crux
-npx crux init shop && cd shop
+npx crux init shop && cd shop     # TypeScript; or --stack python, --stack rust
 npx crux check
 ```
 
@@ -26,6 +26,7 @@ npx crux check
   ok   not-vacuous    every law was evaluated and every action succeeded at least once
   ok   coverage       100% of pure statements ran (64/64), minimum 80%
   ok   score          constraint score 79%, minimum 60% (57 caught, 15 not caught, 4 without effect)
+  ok   contained      no code outside the container reaches the logic directly; source lines: 37% verified, 57% rules and simulation, 6% edge, 0% outside every zone
 ```
 
 Then make a change and ask for a verdict:
@@ -79,6 +80,27 @@ Rules such as "no network call in business logic" are not checked by pattern mat
 
 ![Capabilities are removed, not linted](./docs/assets/en/05-sandbox.svg)
 
+### 4. A check that production goes through the verified code
+
+Verified logic is worth nothing if a handler calls it directly, or does the work itself. Crux reads the imports of the code it does not simulate, and reports how much of the code lives where.
+
+![The app is the only door](./docs/assets/en/08-contained.svg)
+
+## TypeScript, Python or Rust
+
+One engine judges every project. Your code and the kernel it goes through stay in your language, with your usual tooling.
+
+![One engine, three languages](./docs/assets/en/07-languages.svg)
+
+| | TypeScript | Python | Rust |
+|---|---|---|---|
+| Start | `crux init shop` | `crux init shop --stack python` | `crux init shop --stack rust` |
+| You also need | — | Python 3.10 or newer | cargo, and `rustup target add wasm32-unknown-unknown` |
+| Library | `@vaubaan/crux` (npm) | `vaubaan-crux`, in [`python/`](./python) | `vaubaan-crux`, in [`rust/crux`](./rust/crux) |
+| Example | [`examples/ticket-box`](./examples/ticket-box) | [`examples/ticket-box-python`](./examples/ticket-box-python) | [`examples/ticket-box-rust`](./examples/ticket-box-rust) |
+
+The three examples are the same application, and the test suite checks that they behave identically on the same 150 seeds.
+
 <details>
 <summary><strong>How the simulation works</strong></summary>
 
@@ -89,11 +111,12 @@ Your real actions and your real policy run against small in-memory models of you
 </details>
 
 <details>
-<summary><strong>What Crux v2 does not do</strong></summary>
+<summary><strong>What Crux does not do</strong></summary>
 
 - **It samples, it does not prove.** "Identical behavior" means identical on the runs that were executed, with every changed line covered. It is strong evidence, not a mathematical proof.
 - **It does not test your adapters.** Code that talks to real services is always reviewed. Keeping a fake faithful to the real service is your job.
-- **It is TypeScript only.** The v1 Python and Rust ports are not carried over.
+- **The three languages are not contained equally.** Rust code becomes a WebAssembly module that cannot call anything. TypeScript runs under Node's permission model. Python runs in an interpreter-level sandbox: it stops shortcuts, but it is not a security boundary, and it needs Linux or macOS.
+- **It does not see logic rewritten outside the container.** The `contained` check reads imports. A handler that reimplements a rule instead of calling the app is caught by review and by the share of lines, not by the tool.
 - **The sandbox limits what code can reach, not what it can compute.** Code inside it has no credentials and cannot leave, but it shares a process with the simulation engine. See the [trust model](./docs/en/5-trust.md).
 
 </details>
@@ -110,4 +133,4 @@ Your real actions and your real policy run against small in-memory models of you
 
 ## Status
 
-Version 4.0.0-alpha.0, a prototype. It replaces Crux v1 (the 3.x line, with its Python and Rust ports), which remains in the git history up to commit `4749a81`. The figures are generated by `npm run docs:figures`.
+Version 0.1.0: an experiment, not a release. Nothing is published to npm, PyPI or crates.io yet. The figures are generated by `npm run docs:figures`.

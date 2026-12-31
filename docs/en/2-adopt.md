@@ -51,6 +51,8 @@ src/
   sim.ts            scenarios            (sim)
 ```
 
+The layout is the same with `.py` or `.rs` files. The language is read from the extension of the `sim` entry in `crux.config.json`. In Rust, `src/lib.rs` and the `mod.rs` files of `clouds/` are spec files too, and the laws usually sit in one file, `src/laws.rs`.
+
 Give the agent the laws and this instruction: *make `npx crux check` green without editing anything in the spec zone*. The loop is fast, a few seconds per run on the example, so the agent can iterate on its own.
 
 Three things usually surface during this step:
@@ -59,13 +61,40 @@ Three things usually surface during this step:
 2. **Hidden inputs.** A `Date.now()` or an environment read is reported with file and line. Replace it with `ctx.now`, or pass the value in the action input.
 3. **Questions.** `npx crux questions` lists behavior no law covers. Bring those to the person who wrote the laws.
 
-Your existing code calls the new flow through the production runtime:
+Your existing code calls the new flow through the production runtime, and only through it:
 
 ```ts
 import { createRuntime } from '@vaubaan/crux';
 const runtime = createRuntime(app, { adapters, store });
 await runtime.dispatch({ action: 'ticket.reserve', input, who });
 ```
+
+<details>
+<summary><strong>The same call in Python and in Rust</strong></summary>
+
+```python
+from crux import create_runtime
+runtime = create_runtime(app, adapters={"payments": payments_adapter(url, key)}, store=store)
+runtime.dispatch({"action": "ticket.reserve", "input": input, "who": who})
+```
+
+```rust
+use crux::{create_runtime, Command};
+let mut runtime = create_runtime(app(), vec![("payments", payments)], store, Box::new(now));
+runtime.dispatch(command)?;   // a crux::Command: action, input, who, tenant
+```
+
+Each language has its own kernel and runtime, installed with its own package manager. The verifier is the same command for all three.
+
+</details>
+
+The `contained` gate holds you to this. A file in the edge zone, or in no zone, that imports an action, a domain helper or a fake fails the check:
+
+```text
+  FAIL contained      code outside the container reaches the logic without going through the app: src/surface/http.ts imports src/actions/reserve.ts (pure)
+```
+
+The same line prints where your source lines live. Early in a migration the verified share is small and the edge share is large; watching the first one grow is how you know the migration is real.
 
 <details>
 <summary><strong>If your layout is different</strong></summary>
@@ -90,12 +119,13 @@ Zones you do not list keep their defaults. Run `npx crux zone <file>` to check w
 
 ## Step 4 — Run `crux pr` in CI, report only (one hour)
 
-Copy `.github/workflows/crux.yml` from the starter project and remove the `merge` job for now. Each pull request then gets a verdict and a report as a build artifact. Read them next to your usual reviews for a week or two and see whether you agree.
+Copy `.github/workflows/crux.yml` from the starter project of your language and remove the `merge` job for now. Each pull request then gets a verdict and a report as a build artifact. Read them next to your usual reviews for a week or two and see whether you agree.
 
 Two details of that workflow matter:
 
 - The verifying job has `contents: read` and no secrets.
-- Crux is installed from the **base** branch's lockfile, with install scripts disabled, so a pull request cannot replace its own judge.
+- Crux is installed from the **base** branch's lockfile (TypeScript) or at a version pinned in the workflow file (Python, Rust), with install scripts disabled, so a pull request cannot replace its own judge.
+- In Rust, building runs the build scripts and macros of your dependencies before the sandbox starts. `Cargo.toml`, `Cargo.lock` and `build.rs` are control files for that reason: changing them needs a human.
 
 ## Step 5 — Turn on auto-merge (one hour)
 
@@ -112,17 +142,3 @@ The starter project includes an `AGENTS.md`. The three sentences that matter:
 - Run `npx crux check` before opening a pull request; it must be green.
 - `npx crux zone <file>` tells you what a change to a file requires.
 - Never edit a spec file to make a check pass. Say what is in your way instead.
-
-## Coming from Crux v1
-
-| v1 | v2 |
-|---|---|
-| `syncs/` | `actions/` |
-| `domain/policies.ts` | `policy.ts` |
-| `harness.ts` with `generateActions`, `isSettled`, fault handling | `sim.ts` with `scenarios` and `settle`. Faults and "settled" belong to the engine. |
-| `[LAW]`, `[IMPL]`, `[REFACTOR]` title prefixes | None. The verdict is computed from the diff. |
-| `crux lint` (`ARCH-001..012`) | Replaced by the sandbox. There is no linter. |
-| `crux verify`, `crux diff`, `crux pr-check`, `crux board` | `crux check` and `crux pr` |
-| State with `Map`, `Date`, class instances | Plain JSON only |
-| Effects executed by your `executeEffect` | Effects are data; replies come back as actions |
-| Python and Rust ports | Not available |

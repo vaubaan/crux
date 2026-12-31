@@ -1,0 +1,170 @@
+//! Answers the verifier's questions about a simulation, one JSON request at a time.
+//!
+//! The simulation engine lives in the verifier. It asks this side to dispatch a command
+//! through the kernel, to evaluate laws, to run a fake cloud, and to list scenarios.
+
+use crate::kernel;
+use crate::model::*;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+
+pub trait Host {
+    fn handle(&self, request: &str) -> String;
+}
+
+#[derive(Deserialize)]
+struct RawWorld {
+    state: Value,
+    clouds: Map<String, Value>,
+    logs: Vec<Value>,
+    now: u64,
+    #[serde(default)]
+    last: Option<LastStep>,
+}
+
+fn world<S: DeserializeOwned>(raw: Value) -> Result<World<S>, String> {
+    let raw: RawWorld = serde_json::from_value(raw).map_err(|error| format!("CruxError: malformed world: {error}"))?;
+    let state = serde_json::from_value(raw.state).map_err(|error| format!("CruxError: the state does not match the application's state type: {error}"))?;
+    Ok(World { state, clouds: raw.clouds, logs: raw.logs, now: raw.now, last: raw.last })
+}
+
+fn levels(fields: &[(&'static str, Level)]) -> Value {
+    Value::Object(fields.iter().map(|(name, level)| (name.to_string(), json!(level))).collect())
+}
+
+fn describe<S: Serialize>(sim: &Sim<S>) -> Result<Value, String> {
+    let app = &sim.app;
+    app.validate().map_err(|error| format!("CruxError: {error}"))?;
+    let mut fakes = Map::new();
+    for cloud in &app.clouds {
+        let Some((_, fake)) = sim.fakes.iter().find(|(name, _)| *name == cloud.name) else {
+            return Err(format!("CruxError: Cloud \"{}\" has no fake.", cloud.name));
+        };
+        fakes.insert(cloud.name.to_string(), (fake.init)());
+    }
+    let personas: Map<String, Value> = app.personas.iter().map(|(name, who)| (name.to_string(), json!(who))).collect();
+    Ok(json!({
+        "app": {
+            "name": app.name,
+            "tenant": app.tenant,
+            "actions": app.actions.iter().map(|action| json!({ "name": action.name, "about": action.about })).collect::<Vec<_>>(),
+            "personas": personas,
+            "open": app.open,
+            "clouds": app.clouds.iter().map(|cloud| json!({ "name": cloud.name, "about": cloud.about, "ops": cloud.ops, "fields": levels(&cloud.fields) })).collect::<Vec<_>>(),
+            "fields": levels(&app.fields),
+            "laws": app.laws.iter().map(|law| json!({ "id": law.id, "statement": law.statement, "when": if law.when == When::Always { "always" } else { "settled" } })).collect::<Vec<_>>(),
+        },
+        "init": serde_json::to_value((app.init)()).map_err(|error| error.to_string())?,
+        "fakes": fakes,
+    }))
+}
+
+fn answer<S: Serialize + DeserializeOwned>(sim: &Sim<S>, mut request: Value) -> Result<Value, String> {
+    let op = request["op"].as_str().unwrap_or("").to_string();
+    let app = &sim.app;
+    let mut take = |key: &str| request.get_mut(key).map(Value::take).unwrap_or(Value::Null);
+    let parse = |what: &str, error: serde_json::Error| format!("CruxError: malformed {what}: {error}");
+    match op.as_str() {
+        "dispatch" => {
+            let command: Command = serde_json::from_value(take("command")).map_err(|error| parse("command", error))?;
+            let clock: Clock = serde_json::from_value(take("clock")).map_err(|error| parse("clock", error))?;
+            let result = kernel::dispatch(app, take("state"), &command, clock)?;
+            serde_json::to_value(result).map_err(|error| error.to_string())
+        }
+        "laws" => {
+            let when = if take("when") == "settled" { When::Settled } else { When::Always };
+            let view: World<S> = world(take("world"))?;
+            let mut out = Vec::new();
+            for law in app.laws.iter().filter(|law| law.when == when) {
+                match (law.check)(&view) {
+                    Ok(()) => out.push(json!([law.id, true])),
+                    Err(reason) => {
+                        out.push(json!([law.id, reason]));
+                        break;
+                    }
+                }
+            }
+            Ok(Value::Array(out))
+        }
+        "fake" => {
+            let name = take("cloud");
+            let effect: Effect = serde_json::from_value(take("effect")).map_err(|error| parse("effect", error))?;
+            let Some((_, fake)) = sim.fakes.iter().find(|(cloud, _)| Some(*cloud) == name.as_str()) else {
+                return Err(format!("CruxError: no fake for cloud {name}"));
+            };
+            let reply = (fake.handle)(take("state"), &effect).map_err(|error| format!("CruxError: {error}"))?;
+            Ok(json!({ "cloud": reply.cloud, "result": reply.result, "events": reply.events }))
+        }
+        "scenarios" => Ok(json!((sim.scenarios)(&world(take("world"))?))),
+        "settle" => Ok(json!((sim.settle)(&world(take("world"))?))),
+        "guard" => {
+            let who: Principal = serde_json::from_value(take("who")).map_err(|error| parse("principal", error))?;
+            let action = take("action");
+            let tenant = take("tenant");
+            Ok(json!(kernel::guard(app, &who, action.as_str().unwrap_or(""), tenant.as_str().unwrap_or(""))))
+        }
+        "describe" => describe(sim),
+        other => Err(format!("CruxError: unknown request: {other}")),
+    }
+}
+
+impl<S: Serialize + DeserializeOwned> Host for Sim<S> {
+    fn handle(&self, request: &str) -> String {
+        let reply = match serde_json::from_str::<Value>(request) {
+            Ok(request) => match answer(self, request) {
+                Ok(result) => json!({ "r": result }),
+                Err(error) => json!({ "e": error }),
+            },
+            Err(error) => json!({ "e": format!("CruxError: unreadable request: {error}") }),
+        };
+        reply.to_string()
+    }
+}
+
+// --- WebAssembly glue: memory is owned by this side, the verifier copies in and out ------
+
+static mut RESPONSE: Vec<u8> = Vec::new();
+static mut PANIC: Vec<u8> = Vec::new();
+
+pub fn alloc(len: usize) -> *mut u8 {
+    let mut buffer = Vec::<u8>::with_capacity(len.max(1));
+    let pointer = buffer.as_mut_ptr();
+    std::mem::forget(buffer);
+    pointer
+}
+
+fn pack(bytes: &[u8]) -> u64 {
+    ((bytes.as_ptr() as u64) << 32) | bytes.len() as u64
+}
+
+pub fn call(host: &dyn Host, pointer: *mut u8, len: usize) -> u64 {
+    static HOOK: std::sync::Once = std::sync::Once::new();
+    HOOK.call_once(|| {
+        std::panic::set_hook(Box::new(|info| {
+            let payload = info.payload();
+            let message = payload.downcast_ref::<&str>().map(|text| text.to_string()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_else(|| "panic".to_string());
+            #[allow(static_mut_refs)]
+            unsafe {
+                PANIC = message.into_bytes();
+            }
+        }));
+    });
+    crate::cx::reset_budget();
+    // The request buffer was handed out by `alloc` with exactly this capacity.
+    let request = unsafe { Vec::from_raw_parts(pointer, len, len.max(1)) };
+    let reply = host.handle(std::str::from_utf8(&request).unwrap_or(""));
+    #[allow(static_mut_refs)]
+    unsafe {
+        RESPONSE = reply.into_bytes();
+        pack(&RESPONSE)
+    }
+}
+
+/// The message of the panic that just trapped, if any.
+pub fn panic_message() -> u64 {
+    #[allow(static_mut_refs)]
+    unsafe {
+        pack(&PANIC)
+    }
+}

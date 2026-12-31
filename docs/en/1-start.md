@@ -26,6 +26,21 @@ You get a working application of about 500 lines:
 
 Open `src/laws/tickets.ts` first. It is the part meant for people.
 
+<details>
+<summary><strong>In Python or Rust</strong></summary>
+
+Add `--stack python` or `--stack rust` to `crux init`. You get the same application with the same folders: `src/laws/tickets.py`, `src/actions/reserve.py`, or `src/laws.rs`, `src/actions/reserve.rs`. Every command of this tour is the same. The numbers differ a little, because each language is instrumented statement by statement in its own syntax:
+
+| | Coverage | Constraint score | Open questions |
+|---|---|---|---|
+| TypeScript | 100% (64/64) | 79% | 15 |
+| Python | 98% (56/57) | 86% | 11 |
+| Rust | 90% (76/84) | 79% | 13 |
+
+Python needs `python3` on the PATH. Rust needs cargo and the `wasm32-unknown-unknown` target; the first check compiles the project and takes longer.
+
+</details>
+
 ## Step 2 — Check it
 
 ```bash
@@ -40,9 +55,10 @@ npx crux check
   ok   not-vacuous    every law was evaluated and every action succeeded at least once
   ok   coverage       100% of pure statements ran (64/64), minimum 80%
   ok   score          constraint score 79%, minimum 60% (57 caught, 15 not caught, 4 without effect)
+  ok   contained      no code outside the container reaches the logic directly; source lines: 37% verified, 57% rules and simulation, 6% edge, 0% outside every zone
 ```
 
-Seven gates, each a yes or a no. The last one is the interesting one.
+Eight gates, each a yes or a no. The last two are the interesting ones: `score` says whether your laws constrain the code, and `contained` says whether the rest of the code goes through it.
 
 ## Step 3 — Read the questions
 
@@ -119,6 +135,7 @@ Try each change, run `npx crux pr --base main`, then undo it with `git checkout 
 | In `src/actions/reserve.ts`, change `>=` to `>` | **blocked** | The law "we never hold more seats than the venue has" breaks |
 | In `src/sim.ts`, remove personas from the refund scenarios | **blocked** | The score drops and the simulation was edited in the same change |
 | Add `Date.now()` anywhere in `src/actions/` | **blocked** | `Date.now() reads the wall clock at src/actions/reserve.ts:16` |
+| Create `src/surface/http.ts` with `import { reserve } from '../actions/reserve.js'` | **blocked** | `src/surface/http.ts imports src/actions/reserve.ts (pure)`: a handler must go through the app |
 
 Open `crux-out/report.html` after any of them (add `--lang fr` for French). It is the one page a reviewer reads instead of the diff.
 

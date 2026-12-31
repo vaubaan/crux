@@ -6,13 +6,19 @@
 
 | Command | What it does | Exit code |
 |---|---|---|
-| `crux init <dir>` | Creates the starter project | 0 |
-| `crux check [dir] [--no-mutation] [--json]` | Runs the seven gates on the current tree | 0 green, 1 not green |
+| `crux init <dir> [--stack ts\|python\|rust]` | Creates the starter project in the given language (default `ts`) | 0 |
+| `crux check [dir] [--no-mutation] [--json]` | Runs the eight gates on the current tree | 0 green, 1 not green |
 | `crux questions [dir]` | Lists behavior no law covers | 0 green, 1 not green |
 | `crux pr [dir] --base <ref> [--out <dir>] [--lang en\|fr] [--no-mutation] [--json]` | Computes the verdict for the working tree against `<ref>`; writes `evidence.json` and `report.html` to `crux-out/` | 0 unless blocked |
 | `crux zone <file...>` | Prints the zone of each file and what a change needs | 0 |
 
 `crux pr` compares the working tree, including uncommitted and untracked files, with the merge base of `<ref>` and `HEAD`. In GitHub Actions it also writes `verdict=<value>` to the step outputs.
+
+| The project is in | The machine also needs | Setting |
+|---|---|---|
+| TypeScript | — | |
+| Python | Python 3.10 or newer, on Linux or macOS | `CRUX_PYTHON` names the interpreter (default `python3`) |
+| Rust | cargo and the `wasm32-unknown-unknown` target | `CRUX_CACHE` names the build cache (default `~/.cache/crux`) |
 
 ## `crux.config.json`
 
@@ -31,23 +37,23 @@
 
 | Key | Meaning | Default |
 |---|---|---|
-| `sim` | Module that default-exports `defineSim(...)` | `src/sim.ts` |
+| `sim` | The simulation entry. Its extension selects the language: a `.ts` module that default-exports `defineSim(...)`, a `.py` module with a `sim` variable, or a `.rs` file of a crate that calls `crux::export!` | `src/sim.ts` |
 | `zones.<zone>` | Globs (`*`, `**`, `?`). A zone you list replaces its default | see below |
 | `simulation.seeds` / `steps` / `faultRate` | Runs, steps per run, probability of a fault per effect | 150 / 24 / 0.3 |
 | `mutation.seeds` | Runs per injected defect | 40 |
 | `mutation.budgetMs` | Time limit for all defects; the rest are reported as not evaluated | 60000 |
 | `gates.minScore` / `minCoverage` | Floors for the score and coverage gates | 0.6 / 0.8 |
-| `sandbox.allowPackages` | npm packages that verified code may import | none |
+| `sandbox.allowPackages` | Packages that verified code may import (npm or Python). In Rust, dependencies are those of `Cargo.toml`, a control file | none |
 | `accept` | Questions a person accepted, by fingerprint, with the reason | none |
 
 Default zones, tested in this order:
 
 | Zone | Globs |
 |---|---|
-| control | `.*`, `.*/**`, `**/AGENTS.md`, `**/CLAUDE.md`, `CODEOWNERS`, `crux.config.json`, `**/package.json`, lockfiles, `**/tsconfig*.json`, `Dockerfile*`, `Makefile`, `scripts/**` |
-| spec | `src/laws/**`, `src/policy.ts`, `src/app.ts`, `src/clouds/*/contract.ts`, `src/platform/**` |
-| sim | `src/sim.ts`, `src/sim/**`, `src/clouds/*/fake.ts`, `tests/**`, `**/*.test.ts` |
-| edge | `src/clouds/*/adapter.ts`, `src/surface/**`, `src/workers/**`, `src/main.ts` |
+| control | `.*`, `.*/**`, `**/AGENTS.md`, `**/CLAUDE.md`, `CODEOWNERS`, `crux.config.json`, manifests and lockfiles (`package.json`, `pyproject.toml`, `requirements*.txt`, `setup.py`, `Cargo.toml`, `Cargo.lock`...), `**/tsconfig*.json`, `**/build.rs`, `**/rust-toolchain*`, `Dockerfile*`, `Makefile`, `scripts/**` |
+| spec | `src/laws/**`, `src/laws.*`, `src/policy.*`, `src/app.*`, `src/lib.rs`, `src/clouds/*/contract.*`, `src/clouds/mod.rs`, `src/clouds/*/mod.rs`, `src/platform/**` |
+| sim | `src/sim.*`, `src/sim/**`, `src/clouds/*/fake.*`, `tests/**`, `**/*.test.ts`, `**/test_*.py` |
+| edge | `src/clouds/*/adapter.*`, `src/surface/**`, `src/workers/**`, `src/main.*` |
 | pure | `src/actions/**`, `src/domain/**` |
 | docs | `docs/**`, `**/*.md`, `LICENSE` |
 
@@ -62,6 +68,7 @@ Default zones, tested in this order:
 | `not-vacuous` | There is at least one law, every law was evaluated, every action succeeded at least once |
 | `coverage` | The share of pure statements that ran is at least `minCoverage` |
 | `score` | The constraint score is at least `minScore` |
+| `contained` | No file in the edge zone or outside every zone imports a pure or sim file. Its detail gives the share of source lines per zone |
 
 ## Application API
 
@@ -89,6 +96,42 @@ createRuntime(app, { adapters, store, log?, now?, timeoutMs? })   // production
 
 Law ids starting with `crux/` are reserved.
 
+<details>
+<summary><strong>Python</strong> — <code>from crux import ...</code></summary>
+
+```python
+define_app(name=, tenant=, init=, actions=, policy=, personas=, open=, clouds=, fields=, laws=)
+@action("ticket.reserve", "Reserve a seat")      # def reserve(state, input, ctx): return step(state, "reserved", effects=[...])
+define_cloud(name=, about=, ops=, fields=)
+@law("no-overselling", "We never hold more seats than the venue has.")   # def check(world): return True or "why not"
+define_fake(init=, handle=)                      # handle(cloud, effect) -> {"cloud": ..., "result": ..., "events": [...]}
+define_sim(app=, fakes=, scenarios=, settle=)    # the sim module exposes it as `sim`
+create_runtime(app, adapters, store=None, log=None, now=None)   # production
+```
+
+State, principals, effects and steps are plain dicts and lists. `effect(cloud=, op=, key=, input=, reply=)`, `allow("why")` and `deny("why")` build them. Add `when="settled"` to `@law` for a settled law. The example is the reference: [`examples/ticket-box-python`](../../examples/ticket-box-python).
+
+</details>
+
+<details>
+<summary><strong>Rust</strong> — <code>use crux::...</code></summary>
+
+```rust
+App { name, tenant, init, actions, policy, personas, open, clouds, fields, laws }
+Action { name, about, run }        // fn run(state: S, input: Value, ctx: &Ctx) -> Step<S>
+Step::new(state, "reserved").effects(vec![...])
+Effect::new("payments", "charge", key, json!({ ... })).reply("payment.settled")
+Law { id, statement, when: When::Always | When::Settled, check }   // fn(&World<S>) -> Result<(), String>
+Fake::new(init, handle)            // a typed model of the provider
+Sim { app, fakes, scenarios, settle }
+crux::export!(crate::sim::sim);    // once, in src/lib.rs
+create_runtime(app, adapters, store, now)   // production
+```
+
+The state is any `serde` type; `Cargo.toml` needs `crate-type = ["cdylib", "rlib"]`. Use `IndexMap` rather than `HashMap` so that iteration order is stable. The example is the reference: [`examples/ticket-box-rust`](../../examples/ticket-box-rust).
+
+</details>
+
 ## Injected defects
 
 | Family | Example |
@@ -104,7 +147,7 @@ Law ids starting with `crux/` are reserved.
 | list-emptied | `[a, b]` becomes `[]` |
 | statement-removed | a call, an assignment or a `delete` is skipped |
 
-Defects are placed only inside functions of pure-zone files. Loops carry an iteration budget, so a defect cannot hang a run.
+Defects are placed only inside functions of pure-zone files. Loops carry an iteration budget, so a defect cannot hang a run. The families are the same in the three languages, written in each syntax (`==` and `!=`, `and` and `or`, `not`, `is`, `in` in Python; `vec![]` in Rust). In Rust a defect that does not compile is dropped.
 
 ## `evidence.json`
 
@@ -116,7 +159,7 @@ Defects are placed only inside functions of pure-zone files. Loops carry an iter
 | `floor` | Strictest route required by the zones alone |
 | `reasons` | Sentences in English and French |
 | `files` | Path, status, zone and route of each changed file |
-| `gates` | The seven gates with their detail |
+| `gates` | The gates with their detail |
 | `behavior` | `identical`, `different` (with the first differing step) or `no-base` |
 | `diffCoverage` | Changed executable lines, how many ran, and the ones that did not |
 | `score`, `coverage` | Values for head and base |

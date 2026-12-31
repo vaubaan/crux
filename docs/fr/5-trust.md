@@ -8,7 +8,7 @@ Un outil qui décide de ce que personne ne lit doit être clair sur ce qu'il sai
 
 | Propriété | Comment |
 |---|---|
-| Le code vérifié n'a ni réseau, ni horloge, ni aléa, ni timers, ni environnement, ni écriture de fichiers, ni processus enfants | Il tourne dans un processus enfant avec le modèle de permissions de Node, un environnement vide, des globales remplacées et un résolveur de modules qui refuse les modules intégrés |
+| Le code vérifié n'a ni réseau, ni horloge, ni aléa, ni timers, ni environnement, ni écriture de fichiers, ni processus enfants | Il tourne dans un processus enfant à l'environnement vide. La façon dont le reste est retiré dépend du langage : voir le tableau ci-dessous |
 | Le code vérifié ne peut importer ni adapters, ni paquets non déclarés, ni fichiers hors du projet | Les imports sont résolus par zone dans le bac à sable |
 | Un changement ne peut pas reclasser ses propres fichiers | La carte des zones est lue sur le commit de base |
 | Un changement ne peut pas se fusionner lui-même | Le job de vérification est en lecture seule ; la fusion a lieu dans un job séparé qui ne récupère jamais le changement |
@@ -16,8 +16,17 @@ Un outil qui décide de ce que personne ne lit doit être clair sur ce qu'il sai
 | Les appelants anonymes, d'un autre locataire ou par webhook non vérifié sont refusés | Le noyau les refuse avant que la politique ne s'exécute |
 | Les logs ne portent pas de champs non classés ou sensibles | Masquage profond dans le noyau, fermé par défaut |
 | On ne fabrique pas un rapport en l'imprimant | Les rapports sont marqués d'une valeur aléatoire connue du seul orchestrateur |
+| Le code hors du conteneur n'appelle pas la logique directement | La porte `contained` lit les imports des fichiers edge et non classés |
 
-Chaque ligne que l'outil impose lui-même a un test ; la séparation de la fusion est une propriété du workflow de CI. `tests/sandbox.test.ts` est une suite de contournements, dont la plupart passaient inaperçus du linter v1.
+Chaque ligne que l'outil impose lui-même a un test ; la séparation de la fusion est une propriété du workflow de CI. `tests/sandbox.test.ts` et `tests/polyglot.test.ts` sont des suites de contournements qu'un linter lisant la syntaxe laisserait passer.
+
+### La même propriété, trois niveaux de solidité
+
+| | Comment l'autorité ambiante est retirée | Solidité |
+|---|---|---|
+| Rust | Le code est compilé en un module WebAssembly, et un module qui importe quoi que ce soit n'est pas chargé. Il n'existe aucune fonction à appeler pour une horloge, un fichier ou une socket. `unsafe`, `println!`, `std::fs`, `std::time`, `std::net` et consorts sont aussi signalés avant la compilation, avec fichier et ligne | Structurelle |
+| TypeScript | Le modèle de permissions de Node pour les fichiers et les processus, un hook d'import qui connaît la zone de chaque fichier et refuse les modules intégrés, des globales remplacées pour l'horloge, l'aléa, les timers, le réseau et la console | Forte contre les raccourcis ; voir les risques résiduels |
+| Python | Un interpréteur séparé, lancé en mode isolé avec un environnement vide. Les imports sont filtrés par zone et par une liste de modules standard autorisés ; horloge, aléa, `print`, `open`, `eval` sont des fils-pièges ; un hook d'audit refuse sockets, processus, code natif et écritures de fichiers | Arrête les raccourcis. Pas une frontière de sécurité |
 
 ## Mesuré : des preuves, avec leur taille
 
@@ -42,23 +51,10 @@ Ce sont des échantillons. Une différence qui n'apparaît qu'après une séquen
 
 **Réseau.** Le modèle de permissions de Node sert ici pour les fichiers et les processus. L'accès réseau est retiré séparément, en refusant les modules qui ouvrent des sockets et en remplaçant les fonctions globales qui le font.
 
+**Python.** Le bac à sable Python vit dans l'interpréteur qu'il restreint. Python est trop introspectif pour que cela tienne face à du code écrit pour s'échapper : voyez-le comme une garde contre les raccourcis que prennent les agents, et lancez `crux pr` pour les projets Python dans un job sans secrets, comme le fait le workflow de départ. Il utilise des tubes nommés et demande Linux ou macOS.
+
+**Compilation Rust.** Compiler un projet Rust exécute les scripts de build et les macros procédurales de ses dépendances, sur la machine, avant qu'aucun bac à sable n'existe. Crux ne confine pas cette étape. Les manifestes et fichiers de verrouillage sont des fichiers de contrôle, et le workflow de départ compile dans un job sans secrets ni droit d'écriture. L'aléa demande une fonction hôte qui n'existe pas dans le module : il est impossible à obtenir plutôt que détecté.
+
+**Le confinement se lit sur les imports.** La porte `contained` prouve qu'aucun handler n'importe la logique directement. Elle ne prouve pas qu'un handler appelle bien l'app, ni qu'il ne refait pas le travail à la main. La part de lignes par zone et la relecture des fichiers edge couvrent ce cas.
+
 **Les opérateurs sont en nombre fini.** Un score de 100 % signifie que chaque défaut que cet outil sait injecter a été détecté, pas que le code est correct.
-
-## Comment la v2 répond à la revue de la v1
-
-| Constat sur la v1 | En v2 |
-|---|---|
-| L'auto-merge couvrait des adapters et du code de surface que le diff n'exerçait jamais | Seuls les fichiers pure et docs peuvent prendre la voie automatique |
-| Diff comportemental limité à une profondeur de 3 et à 80 états | Rejeu différentiel sur chaque exécution, plus couverture des lignes modifiées |
-| Le linter TypeScript était contourné par une vingtaine de réécritures triviales | Plus de linter. Les mêmes réécritures sont dans la suite de tests et échouent dans le bac à sable |
-| La simulation passait avec une loi jamais évaluée, avec zéro graine, ou sur la démo embarquée | Le « calme » appartient au moteur ; porte `not-vacuous` ; aucun repli ; valeurs de configuration strictement positives |
-| Une PR de fonctionnalité pouvait modifier instructions d'agents et hooks | Les fichiers cachés et les instructions d'agents sont des fichiers control |
-| Un fichier de loi pouvait être sorti de son dossier sans bruit | Les renommages sont désactivés |
-| « 4/4 attaques bloquées » comptait les attaquants, pas les refus | Les attaquants intégrés figurent dans la matrice de permissions avec la décision réelle |
-| Le masquage ne regardait que les clés de premier niveau | Profond, fermé par défaut, avec nettoyage du texte libre |
-| Le type de PR était déclaré dans le titre | Calculé depuis le diff |
-| Le vérificateur importait le changement dans le processus qui détient le jeton de fusion | Bac à sable, et job de fusion séparé |
-| Aucun chemin vers la production | `createRuntime`, testé |
-| Des concepts métier dans le noyau | Le noyau ne connaît que principals, locataires et niveaux de sensibilité |
-| La CLI empaquetée plantait au démarrage | Le paquet empaqueté est installé et exercé de bout en bout |
-| Trois implémentations écrites à la main qui divergent | Une seule implémentation |

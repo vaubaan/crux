@@ -1,0 +1,9 @@
+# Humans own the rules. Everything else is verified by the machine.
+/src/laws/            @your-org/product-owners
+/src/policy.py        @your-org/product-owners
+/src/app.py           @your-org/product-owners
+/src/clouds/*/contract.py @your-org/product-owners
+/crux.config.json     @your-org/platform
+/.github/             @your-org/platform
+/AGENTS.md            @your-org/platform
+/pyproject.toml       @your-org/platform

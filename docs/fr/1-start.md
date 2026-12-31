@@ -26,6 +26,21 @@ Vous obtenez une application fonctionnelle d'environ 500 lignes :
 
 Ouvrez d'abord `src/laws/tickets.ts`. C'est la partie destinée aux personnes.
 
+<details>
+<summary><strong>En Python ou en Rust</strong></summary>
+
+Ajoutez `--stack python` ou `--stack rust` à `crux init`. Vous obtenez la même application, dans les mêmes dossiers : `src/laws/tickets.py`, `src/actions/reserve.py`, ou `src/laws.rs`, `src/actions/reserve.rs`. Toutes les commandes de ce tour sont les mêmes. Les chiffres diffèrent un peu, parce que chaque langage est instrumenté instruction par instruction dans sa propre syntaxe :
+
+| | Couverture | Score de contrainte | Questions ouvertes |
+|---|---|---|---|
+| TypeScript | 100 % (64/64) | 79 % | 15 |
+| Python | 98 % (56/57) | 86 % | 11 |
+| Rust | 90 % (76/84) | 79 % | 13 |
+
+Python demande `python3` dans le PATH. Rust demande cargo et la cible `wasm32-unknown-unknown` ; la première vérification compile le projet et dure plus longtemps.
+
+</details>
+
 ## Étape 2 — Vérifier
 
 ```bash
@@ -40,9 +55,10 @@ npx crux check
   ok   not-vacuous    every law was evaluated and every action succeeded at least once
   ok   coverage       100% of pure statements ran (64/64), minimum 80%
   ok   score          constraint score 79%, minimum 60% (57 caught, 15 not caught, 4 without effect)
+  ok   contained      no code outside the container reaches the logic directly; source lines: 37% verified, 57% rules and simulation, 6% edge, 0% outside every zone
 ```
 
-Sept portes, chacune un oui ou un non. La dernière est la plus intéressante.
+Huit portes, chacune un oui ou un non. Les deux dernières sont les plus intéressantes : `score` dit si vos lois contraignent le code, et `contained` dit si le reste du code passe bien par lui.
 
 ## Étape 3 — Lire les questions
 
@@ -119,6 +135,7 @@ Essayez chaque changement, lancez `npx crux pr --base main --lang fr`, puis annu
 | Dans `src/actions/reserve.ts`, remplacer `>=` par `>` | **blocked** | La loi « nous ne tenons jamais plus de places que la salle n'en a » est violée |
 | Dans `src/sim.ts`, retirer des personas des scénarios de remboursement | **blocked** | Le score baisse et la simulation est modifiée dans le même changement |
 | Ajouter `Date.now()` n'importe où dans `src/actions/` | **blocked** | `Date.now() reads the wall clock at src/actions/reserve.ts:16` |
+| Créer `src/surface/http.ts` avec `import { reserve } from '../actions/reserve.js'` | **blocked** | `src/surface/http.ts imports src/actions/reserve.ts (pure)` : un handler doit passer par l'app |
 
 Ouvrez `crux-out/report.html` après l'un d'eux. C'est la page qu'un relecteur lit à la place du diff.
 

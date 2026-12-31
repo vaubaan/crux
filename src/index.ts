@@ -1,4 +1,4 @@
-/** Public API of Crux v2. */
+/** Public API of Crux. */
 export * from './core/types.js';
 export { canonical, dispatch, guard, mask, policyMatrix, MASKED } from './core/kernel.js';
 export type { DispatchResult, PolicyMatrix } from './core/kernel.js';

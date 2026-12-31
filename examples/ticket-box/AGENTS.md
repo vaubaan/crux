@@ -1,6 +1,6 @@
 # Working in this repository
 
-This project is verified by Crux v2. Before you open a pull request, run:
+This project is verified by Crux. Before you open a pull request, run:
 
     npx crux check        # must be green
     npx crux pr --base origin/main
@@ -22,3 +22,5 @@ Rules that hold in `pure` code, enforced at run time, not by convention:
 - talk to the outside world only by returning effects declared in a cloud contract.
 
 If a law looks wrong or is in your way, say so in the pull request. Never weaken it yourself.
+
+Code in `edge` (adapters, handlers, `main.ts`) reaches the logic only through `app`: importing an action or a fake from there fails the `contained` check.
