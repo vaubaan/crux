@@ -21,12 +21,20 @@ struct RawWorld {
     now: u64,
     #[serde(default)]
     last: Option<LastStep>,
+    #[serde(default)]
+    prev: Option<Value>,
+    #[serde(default)]
+    history: Vec<LastStep>,
 }
 
 fn world<S: DeserializeOwned>(raw: Value) -> Result<World<S>, String> {
     let raw: RawWorld = serde_json::from_value(raw).map_err(|error| format!("CruxError: malformed world: {error}"))?;
     let state = serde_json::from_value(raw.state).map_err(|error| format!("CruxError: the state does not match the application's state type: {error}"))?;
-    Ok(World { state, clouds: raw.clouds, logs: raw.logs, now: raw.now, last: raw.last })
+    let prev = match raw.prev {
+        Some(prev) => Some(serde_json::from_value(prev).map_err(|error| format!("CruxError: the previous state does not match the application's state type: {error}"))?),
+        None => None,
+    };
+    Ok(World { state, clouds: raw.clouds, logs: raw.logs, now: raw.now, last: raw.last, prev, history: raw.history })
 }
 
 fn levels(fields: &[(&'static str, Level)]) -> Value {
@@ -166,5 +174,27 @@ pub fn panic_message() -> u64 {
     #[allow(static_mut_refs)]
     unsafe {
         pack(&PANIC)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Deserialize)]
+    struct Count {
+        n: u64,
+    }
+
+    #[test]
+    fn a_world_carries_the_previous_state_and_the_history() {
+        let step = |action: &str| json!({ "action": action, "input": {}, "who": { "kind": "user", "id": "u" }, "tenant": "t", "outcome": "ok", "denied": false, "changed": true });
+        let raw = json!({ "state": { "n": 2 }, "clouds": {}, "logs": [], "now": 2, "last": step("add"), "prev": { "n": 1 }, "history": [step("open"), step("add")] });
+        let view: World<Count> = world(raw).unwrap();
+        assert_eq!(view.state.n, 2);
+        assert_eq!(view.prev.map(|prev| prev.n), Some(1));
+        assert_eq!(view.history.iter().map(|entry| entry.action.as_str()).collect::<Vec<_>>(), vec!["open", "add"]);
+        let first: World<Count> = world(json!({ "state": { "n": 0 }, "clouds": {}, "logs": [], "now": 0 })).unwrap();
+        assert!(first.prev.is_none() && first.history.is_empty(), "before the first step");
     }
 }

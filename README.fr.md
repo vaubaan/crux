@@ -19,14 +19,14 @@ npx crux check
 ```
 
 ```text
-  ok   loads          6 actions, 9 laws, 2 clouds
+  ok   loads          6 actions, 10 laws, 2 clouds
   ok   laws           150 runs, 6057 steps, 306 injected faults, no law broken
   ok   pure           no clock, randomness, network, timer or console use
   ok   deterministic  replaying a seed gives the same run
   ok   not-vacuous    every law was evaluated and every action succeeded at least once
   ok   coverage       100% of pure statements ran (64/64), minimum 80%
   ok   score          constraint score 79%, minimum 60% (57 caught, 15 not caught, 4 without effect)
-  ok   contained      no code outside the container reaches the logic directly; source lines: 37% verified, 57% rules and simulation, 6% edge, 0% outside every zone
+  ok   contained      no code outside the container reaches the logic directly; source lines: 36% verified, 58% rules and simulation, 6% edge, 0% outside every zone
 ```
 
 Faites ensuite un changement et demandez un verdict :

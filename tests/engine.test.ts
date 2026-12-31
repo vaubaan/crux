@@ -11,7 +11,7 @@ interface Shop {
   hook: number;
 }
 
-function shop(opts: { retry: boolean; leak?: boolean }) {
+function shop(opts: { retry: boolean; leak?: boolean; laws?: ReturnType<typeof defineLaw<Shop>>[] }) {
   const app = defineApp<Shop>({
     name: 'shop',
     tenant: 'acme',
@@ -27,6 +27,7 @@ function shop(opts: { retry: boolean; leak?: boolean }) {
         when: 'settled',
         check: (world) => Object.values(world.state.orders).every((status) => status === 'paid') || 'an order is still waiting',
       }),
+      ...(opts.laws ?? []),
     ],
     actions: [
       defineAction<Shop>({
@@ -95,6 +96,30 @@ test('the same app with a retry job survives every run, and fake events are deli
   assert.deepEqual(result.failures, []);
   assert.ok(result.lawEvals['all-paid']! >= options.seeds, 'settled laws are evaluated in every run');
   assert.ok(result.actions.hook!.applied > 0);
+});
+
+test('laws see the state before the last step, and every command dispatched so far', () => {
+  const seen = new Set<string>();
+  let runs = 0;
+  const observer = defineLaw<Shop>({
+    id: 'observer',
+    statement: 'prev and history describe the run.',
+    when: 'always',
+    check: (world) => {
+      const { last, prev, history } = world;
+      if (history.length === 1) runs++;
+      if (!last || !prev) return 'a law runs after a step: last and prev are set';
+      if (history[history.length - 1] !== last) return 'the last entry of history is last';
+      for (const entry of history) seen.add(`${entry.who.kind}:${entry.action}`);
+      // A paid order never goes back to waiting: a law on a transition.
+      const regressed = Object.entries(prev.orders).find(([id, status]) => status === 'paid' && world.state.orders[id] !== 'paid');
+      return regressed ? `order ${regressed[0]} was paid before ${last.action}` : true;
+    },
+  });
+  const result = runSim(shop({ retry: true, laws: [observer] }), options);
+  assert.deepEqual(result.failures, []);
+  assert.equal(runs, options.seeds, 'history starts empty in every run');
+  for (const kind of ['user:order', 'system:paid', 'webhook:hook', 'system:retry']) assert.ok(seen.has(kind), `${kind} is in the history`);
 });
 
 test('same seed, same run: digests are reproducible', () => {

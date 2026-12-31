@@ -64,6 +64,20 @@ export const laws = [
     },
   }),
   defineLaw<BoxOffice>({
+    id: 'tickets-are-kept',
+    statement: 'A ticket, once created, is never lost, and a refunded ticket stays refunded.',
+    when: 'always',
+    // A law on what may never change compares the state before the step with the state after.
+    check: (world) => {
+      for (const before of Object.values(world.prev?.tickets ?? {})) {
+        const after = world.state.tickets[before.id];
+        if (!after) return `ticket ${before.id} disappeared after ${world.last?.action}`;
+        if (before.status === 'refunded' && after.status !== 'refunded') return `refunded ticket ${before.id} became ${after.status}`;
+      }
+      return true;
+    },
+  }),
+  defineLaw<BoxOffice>({
     id: 'nothing-left-hanging',
     statement: 'Once things calm down, no ticket is waiting on a payment and no request is waiting for an answer.',
     when: 'settled',

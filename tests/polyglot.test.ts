@@ -49,6 +49,21 @@ for (const [name, dir, available] of [['Python', PYTHON_EXAMPLE, python], ['Rust
   });
 }
 
+// A law on what may never change reads world.prev. The same bug, written in each language,
+// must be caught by that law, at the same seed and step.
+test('a law that compares world.prev with the state catches the same bug in the three languages', { skip: !python || !rust }, () => {
+  const ts = changed(copyExample, (dir) =>
+    edit(dir, 'src/actions/erase.ts', "  run: (office, input: { buyerId: string }) => {\n", "  run: (office, input: { buyerId: string }) => {\n    for (const t of Object.values(office.tickets)) if (t.buyerId === input.buyerId) delete office.tickets[t.id];\n"));
+  const py = changed(() => copyExample(PYTHON_EXAMPLE), (dir) =>
+    edit(dir, 'src/actions/erase.py', '    """Right to be forgotten: drops the buyer\'s e-mail everywhere we keep it."""\n', '    """Right to be forgotten: drops the buyer\'s e-mail everywhere we keep it."""\n    office["tickets"] = {k: t for k, t in office["tickets"].items() if t["buyerId"] != input["buyerId"]}\n'));
+  const rs = changed(copyRustExample, (dir) =>
+    edit(dir, 'src/actions/erase.rs', '    for ticket in office.tickets.values_mut() {', '    office.tickets.retain(|_, t| t.buyer_id != input.buyer_id);\n    for ticket in office.tickets.values_mut() {'));
+  const laws = (result: CheckResult): string => result.gates.find((gate) => gate.id === 'laws')!.detail;
+  assert.match(laws(ts), /First: \[tickets-are-kept\] ticket \S+ disappeared after buyer\.erase/);
+  assert.equal(laws(py), laws(ts));
+  assert.equal(laws(rs), laws(ts));
+});
+
 // --- Python -----------------------------------------------------------------------------
 const PY_RUN = '    """Holds a seat and asks the payment provider to charge the buyer."""';
 const pythonWith = (inject: string, header = ''): CheckResult =>

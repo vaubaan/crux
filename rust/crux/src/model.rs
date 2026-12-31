@@ -195,6 +195,10 @@ pub struct World<S> {
     pub logs: Vec<Value>,
     pub now: u64,
     pub last: Option<LastStep>,
+    /// The state before `last`: compare it with `state` for laws on what may never change. `None` before the first step.
+    pub prev: Option<S>,
+    /// Every command dispatched so far in this run, oldest first, `last` included: replies, events and denied commands too.
+    pub history: Vec<LastStep>,
 }
 
 impl<S> World<S> {

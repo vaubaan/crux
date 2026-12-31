@@ -65,6 +65,21 @@ fn answers_are_truthful(world: &Office) -> Result<(), String> {
     Err(lie.to_string())
 }
 
+/// A law on what may never change compares the state before the step with the state after.
+fn tickets_are_kept(world: &Office) -> Result<(), String> {
+    let Some(prev) = &world.prev else { return Ok(()) };
+    for (id, before) in &prev.tickets {
+        let Some(after) = world.state.tickets.get(id) else {
+            let action = world.last.as_ref().map_or("?", |last| last.action.as_str());
+            return Err(format!("ticket {id} disappeared after {action}"));
+        };
+        if before.status == Status::Refunded && after.status != Status::Refunded {
+            return Err(format!("refunded ticket {id} became {}", after.status.name()));
+        }
+    }
+    Ok(())
+}
+
 fn nothing_left_hanging(world: &Office) -> Result<(), String> {
     let stuck = world.state.tickets.values().find(|t| t.status == Status::Pending || t.status == Status::Refunding);
     if let Some(ticket) = stuck {
@@ -134,6 +149,7 @@ pub fn laws() -> Vec<Law<BoxOffice>> {
             When::Always,
             answers_are_truthful,
         ),
+        law("tickets-are-kept", "A ticket, once created, is never lost, and a refunded ticket stays refunded.", When::Always, tickets_are_kept),
         law(
             "nothing-left-hanging",
             "Once things calm down, no ticket is waiting on a payment and no request is waiting for an answer.",

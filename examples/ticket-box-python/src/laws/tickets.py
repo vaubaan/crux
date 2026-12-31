@@ -65,6 +65,19 @@ def answers_are_truthful(world):
     return True
 
 
+@law("tickets-are-kept", "A ticket, once created, is never lost, and a refunded ticket stays refunded.")
+def tickets_are_kept(world):
+    # A law on what may never change compares the state before the step with the state after.
+    before = world.prev["tickets"] if world.prev else {}
+    for ticket_id, ticket in before.items():
+        after = world.state["tickets"].get(ticket_id)
+        if after is None:
+            return f'ticket {ticket_id} disappeared after {world.last["action"]}'
+        if ticket["status"] == "refunded" and after["status"] != "refunded":
+            return f'refunded ticket {ticket_id} became {after["status"]}'
+    return True
+
+
 @law(
     "nothing-left-hanging",
     "Once things calm down, no ticket is waiting on a payment and no request is waiting for an answer.",
@@ -138,6 +151,7 @@ laws = [
     unapproved_agents_cannot_refund,
     viewers_change_nothing,
     answers_are_truthful,
+    tickets_are_kept,
     nothing_left_hanging,
     money_matches_tickets,
     confirmed_buyers_are_told,

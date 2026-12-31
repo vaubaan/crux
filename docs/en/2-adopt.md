@@ -26,6 +26,7 @@ Five to ten sentences are enough to start. This is the only step that cannot be 
 - **Permissions**: who must never be able to change something? Use `world.last` to state it.
 - **Answers**: when the system says "sold out" or "done", what must be true?
 - **Erasure and privacy**: after a deletion request, where must the data be absent?
+- **What never changes**: what is final once reached (an acceptance, a refund, a recorded run)? Compare `world.prev`, the state before the step, with `world.state`. To compare an answer with what an earlier command declared, look it up in `world.history`, every command of the run.
 - **Liveness**: what may never stay "pending" forever?
 
 Prefer `settled` laws for totals and `always` laws for things that must not be false even for a moment.

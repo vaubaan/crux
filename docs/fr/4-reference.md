@@ -94,8 +94,8 @@ checkStore(sim, (seed) => store, { seeds?, steps?, faultRate? })   // tests : { 
 | `Ctx` | `who`, `tenant`, `now` (horloge logique), `seq` (compteur de dispatch) |
 | `Effect` | `cloud`, `op`, `input`, `key` (idempotence), `reply?` (action qui reçoit la réponse ; sans elle l'effet part sans retour et peut se perdre) |
 | `EffectReply` | `key`, `status` (`ok`, `error`, `timeout`), `result` |
-| `World` | `state`, `clouds`, `logs`, `now`, `last?` |
-| `World.last` | `action`, `input`, `who`, `tenant`, `outcome`, `denied`, `changed`, `output?` |
+| `World` | `state`, `clouds`, `logs`, `now`, `last?`, `prev?` (l'état avant `last`), `history` (toutes les commandes de l'exécution, de la plus ancienne à la plus récente, `last` comprise : réponses, événements et commandes refusées aussi ; les entrées ne sont pas masquées) |
+| `World.last`, chaque entrée de `World.history` | `action`, `input`, `who`, `tenant`, `outcome`, `denied`, `changed`, `output?` |
 | `Candidate` | `action`, `input?`, `as` (un principal), `tenant?`, `label?` |
 
 Les identifiants de loi commençant par `crux/` sont réservés.
@@ -113,7 +113,7 @@ define_sim(app=, fakes=, scenarios=, settle=)    # le module sim l'expose sous l
 create_runtime(app, adapters, store=None, log=None, now=None)   # production: .dispatch(command), .query(command), .recover()
 ```
 
-L'état, les principaux, les effets et les étapes sont des dicts et des listes ordinaires. `effect(cloud=, op=, key=, input=, reply=)`, `allow("pourquoi")` et `deny("pourquoi")` les construisent. Ajoutez `when="settled"` à `@law` pour une loi au repos. L'exemple fait référence : [`examples/ticket-box-python`](../../examples/ticket-box-python).
+L'état, les principaux, les effets et les étapes sont des dicts et des listes ordinaires. `effect(cloud=, op=, key=, input=, reply=)`, `allow("pourquoi")` et `deny("pourquoi")` les construisent. Ajoutez `when="settled"` à `@law` pour une loi au repos. Une loi lit `world.state`, `world.last` (un dict), `world.history` (une liste de dicts) et `world.prev`, `None` avant le premier pas. L'exemple fait référence : [`examples/ticket-box-python`](../../examples/ticket-box-python).
 
 </details>
 
@@ -132,7 +132,7 @@ crux::export!(crate::sim::sim);    // une fois, dans src/lib.rs
 create_runtime(app, adapters, store, now)   // production: .dispatch(command), .query(command), .recover()
 ```
 
-L'état est n'importe quel type `serde` ; `Cargo.toml` doit porter `crate-type = ["cdylib", "rlib"]`. Préférez `IndexMap` à `HashMap` pour un ordre de parcours stable. L'exemple fait référence : [`examples/ticket-box-rust`](../../examples/ticket-box-rust).
+L'état est n'importe quel type `serde` ; `Cargo.toml` doit porter `crate-type = ["cdylib", "rlib"]`. Préférez `IndexMap` à `HashMap` pour un ordre de parcours stable. Une loi lit `world.prev` comme un `Option<S>` et `world.history` comme un `Vec<LastStep>`. L'exemple fait référence : [`examples/ticket-box-rust`](../../examples/ticket-box-rust).
 
 </details>
 

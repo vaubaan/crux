@@ -26,6 +26,7 @@ Cinq à dix phrases suffisent pour commencer. C'est la seule étape qui ne se d�
 - **Permissions** : qui ne doit jamais pouvoir modifier quoi ? Utilisez `world.last` pour le dire.
 - **Réponses** : quand le système répond « complet » ou « fait », qu'est-ce qui doit être vrai ?
 - **Effacement et vie privée** : après une demande de suppression, où la donnée doit-elle être absente ?
+- **Ce qui ne change plus** : qu'est-ce qui est définitif une fois atteint (une acceptation, un remboursement, une exécution enregistrée) ? Comparez `world.prev`, l'état avant le pas, avec `world.state`. Pour comparer une réponse avec ce qu'une commande antérieure a déclaré, cherchez-la dans `world.history`, toutes les commandes de l'exécution.
 - **Vivacité** : qu'est-ce qui ne peut jamais rester « en attente » pour toujours ?
 
 Préférez des lois `settled` pour les totaux, et des lois `always` pour ce qui ne doit pas être faux même un instant.

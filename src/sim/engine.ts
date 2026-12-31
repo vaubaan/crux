@@ -182,10 +182,12 @@ function runSeed<S>(sim: SimDef<S>, seed: number, opts: SimOptions, out: SimResu
   let now = 0;
   let seq = 0;
   let last: LastStep | undefined;
+  let prev: S | undefined;
+  const history: LastStep[] = [];
   let chain = '';
   let stepNo = 0;
 
-  const world = (): World<S> => ({ state, clouds, logs, now, last });
+  const world = (): World<S> => ({ state, clouds, logs, now, last, ...(prev === undefined ? {} : { prev }), history });
   const bump = (name: string): void => {
     out.faults[name] = (out.faults[name] ?? 0) + 1;
   };
@@ -264,6 +266,7 @@ function runSeed<S>(sim: SimDef<S>, seed: number, opts: SimOptions, out: SimResu
     const before = canonical(state);
     const command: Command = { action: message.action, input, who: message.who, tenant: message.tenant };
     const result = sim.dispatch ? sim.dispatch(state, command, { now, seq }) : dispatch(app, state, command, { now, seq });
+    prev = state;
     state = result.state;
     const after = canonical(state);
     const tally = (out.actions[message.action] ??= { applied: 0, denied: 0 });
@@ -279,6 +282,7 @@ function runSeed<S>(sim: SimDef<S>, seed: number, opts: SimOptions, out: SimResu
       changed: before !== after,
       ...(result.output === undefined ? {} : { output: result.output }),
     };
+    history.push(last);
     for (const log of result.logs) {
       const leak = findLeak(log, tainted);
       if (leak) throw new LawBroken(BUILTIN_LAWS.leak, `Sensitive value reached the logs of "${message.action}".`);

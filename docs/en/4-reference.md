@@ -94,8 +94,8 @@ checkStore(sim, (seed) => store, { seeds?, steps?, faultRate? })   // tests: { s
 | `Ctx` | `who`, `tenant`, `now` (logical clock), `seq` (dispatch counter) |
 | `Effect` | `cloud`, `op`, `input`, `key` (idempotency), `reply?` (action that receives the answer; without it the effect is fire-and-forget and may be lost) |
 | `EffectReply` | `key`, `status` (`ok`, `error`, `timeout`), `result` |
-| `World` | `state`, `clouds`, `logs`, `now`, `last?` |
-| `World.last` | `action`, `input`, `who`, `tenant`, `outcome`, `denied`, `changed`, `output?` |
+| `World` | `state`, `clouds`, `logs`, `now`, `last?`, `prev?` (the state before `last`), `history` (every command of the run, oldest first, `last` included: replies, events and denied commands too; inputs are not masked) |
+| `World.last`, each entry of `World.history` | `action`, `input`, `who`, `tenant`, `outcome`, `denied`, `changed`, `output?` |
 | `Candidate` | `action`, `input?`, `as` (a principal), `tenant?`, `label?` |
 
 Law ids starting with `crux/` are reserved.
@@ -113,7 +113,7 @@ define_sim(app=, fakes=, scenarios=, settle=)    # the sim module exposes it as 
 create_runtime(app, adapters, store=None, log=None, now=None)   # production: .dispatch(command), .query(command), .recover()
 ```
 
-State, principals, effects and steps are plain dicts and lists. `effect(cloud=, op=, key=, input=, reply=)`, `allow("why")` and `deny("why")` build them. Add `when="settled"` to `@law` for a settled law. The example is the reference: [`examples/ticket-box-python`](../../examples/ticket-box-python).
+State, principals, effects and steps are plain dicts and lists. `effect(cloud=, op=, key=, input=, reply=)`, `allow("why")` and `deny("why")` build them. Add `when="settled"` to `@law` for a settled law. A law reads `world.state`, `world.last` (a dict), `world.history` (a list of dicts) and `world.prev`, `None` before the first step. The example is the reference: [`examples/ticket-box-python`](../../examples/ticket-box-python).
 
 </details>
 
@@ -132,7 +132,7 @@ crux::export!(crate::sim::sim);    // once, in src/lib.rs
 create_runtime(app, adapters, store, now)   // production: .dispatch(command), .query(command), .recover()
 ```
 
-The state is any `serde` type; `Cargo.toml` needs `crate-type = ["cdylib", "rlib"]`. Use `IndexMap` rather than `HashMap` so that iteration order is stable. The example is the reference: [`examples/ticket-box-rust`](../../examples/ticket-box-rust).
+The state is any `serde` type; `Cargo.toml` needs `crate-type = ["cdylib", "rlib"]`. Use `IndexMap` rather than `HashMap` so that iteration order is stable. A law reads `world.prev` as an `Option<S>` and `world.history` as a `Vec<LastStep>`. The example is the reference: [`examples/ticket-box-rust`](../../examples/ticket-box-rust).
 
 </details>
 

@@ -104,6 +104,10 @@ export interface World<S> {
   readonly logs: readonly JsonObject[];
   readonly now: number;
   readonly last?: LastStep;
+  /** The state before `last`: compare it with `state` for laws on what may never change. Absent before the first step. */
+  readonly prev?: S;
+  /** Every command dispatched so far in this run, oldest first, `last` included: replies, events and denied commands too. */
+  readonly history: readonly LastStep[];
 }
 
 export interface LawDef<S> {

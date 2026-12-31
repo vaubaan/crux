@@ -8,7 +8,10 @@ from .model import Sim, World
 
 
 def _world(raw) -> World:
-    return World(state=raw["state"], clouds=raw["clouds"], logs=raw["logs"], now=raw["now"], last=raw.get("last"))
+    return World(
+        state=raw["state"], clouds=raw["clouds"], logs=raw["logs"], now=raw["now"], last=raw.get("last"),
+        prev=raw.get("prev"), history=raw.get("history", []),
+    )
 
 
 def describe(sim: Sim):

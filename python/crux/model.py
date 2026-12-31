@@ -30,6 +30,10 @@ class World:
     logs: Sequence[Mapping[str, Any]]
     now: int
     last: Optional[Mapping[str, Any]] = None
+    # The state before `last`: compare it with `state` for laws on what may never change. None before the first step.
+    prev: Any = None
+    # Every command dispatched so far in this run, oldest first, `last` included: replies, events and denied commands too.
+    history: Sequence[Mapping[str, Any]] = ()
 
 
 @dataclass(frozen=True)
