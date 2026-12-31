@@ -14,6 +14,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { runCheck, type CheckResult } from '../src/verify/check.js';
 import { runPr } from '../src/verify/pr.js';
+import { ownUnit } from '../src/verify/rust.js';
 import { loadConfig } from '../src/verify/zones.js';
 import { copyExample, copyRustExample, edit, EXAMPLE, exampleRepo, has, PYTHON_EXAMPLE, RUST_EXAMPLE } from './helpers.js';
 
@@ -170,6 +171,51 @@ test('Rust: a behavior-preserving refactor merges automatically, a broken law is
     assert.equal(refactor.verdict, 'auto', JSON.stringify(refactor.reasons));
     edit(dir, 'src/actions/reserve.rs', 'let full = seats_taken(&office) >= office.capacity;', 'let full = seats_taken(&office) > office.capacity;');
     assert.equal(runPr({ projectDir: dir, base: 'main', mutation: false }).verdict, 'blocked');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Every project made from the template has the same crate name. Cargo used to share one output
+// directory between them, and a project with nothing to rebuild loaded the module of the last
+// project built.
+const RS_BREAK = ['    if seats_taken(&office) >= office.capacity {', '    if seats_taken(&office) > office.capacity {'] as const;
+
+test('Rust: the build copy of Cargo.toml tags the version, and only in [package]', () => {
+  const manifest = '[package]\nname = "shop"\nversion = "0.1.0"\n\n[dependencies]\nserde = { version = "1" }\n';
+  assert.equal(ownUnit(manifest, 'abc'), '[package]\nname = "shop"\nversion = "0.1.0+crux.abc"\n\n[dependencies]\nserde = { version = "1" }\n');
+  assert.equal(ownUnit('[package]\nname = "shop"\nversion = "0.1.0+local"\n', 'abc'), '[package]\nname = "shop"\nversion = "0.1.0+crux.abc"\n');
+  assert.equal(ownUnit('[package]\nname = "shop"\n', 'abc'), '[package]\nversion = "0.0.0+crux.abc"\nname = "shop"\n');
+  assert.equal(ownUnit('[package]\nname = "shop"\nversion.workspace = true\n', 'abc'), '[package]\nname = "shop"\nversion.workspace = true\n');
+});
+
+test('Rust: two projects with the same crate name each run their own module', { skip: !rust }, () => {
+  const a = copyRustExample();
+  const b = copyRustExample();
+  try {
+    const first = check(a, true);
+    assert.ok(first.ok, failing(first));
+    edit(b, 'src/actions/reserve.rs', ...RS_BREAK);
+    assert.equal(check(b, false).ok, false, 'B, without mutation, breaks a law');
+    // A has nothing to rebuild: it must still load its own module, mutants included.
+    const again = check(a, true);
+    assert.ok(again.ok, failing(again));
+    const decided = (result: CheckResult) => result.report.mutation!.mutants.filter((mutant) => mutant.status === 'killed' || mutant.status === 'survived').length;
+    assert.ok(decided(first) > 0);
+    assert.equal(decided(again), decided(first));
+  } finally {
+    fs.rmSync(a, { recursive: true, force: true });
+    fs.rmSync(b, { recursive: true, force: true });
+  }
+});
+
+test('Rust: a second crux pr with no change judges the head, not the base', { skip: !rust }, () => {
+  const dir = exampleRepo(copyRustExample());
+  try {
+    edit(dir, 'src/actions/reserve.rs', ...RS_BREAK);
+    assert.equal(runPr({ projectDir: dir, base: 'main', mutation: false }).verdict, 'blocked');
+    const again = runPr({ projectDir: dir, base: 'main', mutation: false });
+    assert.equal(again.verdict, 'blocked', JSON.stringify(again.reasons));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

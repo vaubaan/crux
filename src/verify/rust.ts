@@ -120,6 +120,31 @@ function sync(dir: string, files: Map<string, Buffer>): void {
   }
 }
 
+/**
+ * Gives the project's crate a unit of its own in the shared build-dir.
+ *
+ * Cargo identifies the unit of a workspace member by its name and version, not by where it
+ * lives. Two projects with the same crate name would share one unit, and cargo, comparing
+ * file times, would decide that the second one needs no rebuild and hand it the module of
+ * the first. Build metadata in the version (`0.1.0+crux.<tag>`) makes the unit distinct and
+ * changes nothing else: neither the crate name nor the code.
+ */
+export function ownUnit(manifest: string, tag: string): string {
+  const section = /^\[package\][ \t]*$/m.exec(manifest);
+  if (!section) return manifest;
+  const start = section.index + section[0].length;
+  const next = /^\[/m.exec(manifest.slice(start));
+  const end = next ? start + next.index : manifest.length;
+  const body = manifest.slice(start, end);
+  const version = /^([ \t]*version[ \t]*=[ \t]*")([^"+]*)(?:\+[^"]*)?(")/m;
+  const tagged = version.test(body)
+    ? body.replace(version, `$1$2+crux.${tag}$3`)
+    : /^[ \t]*version[ \t]*[.=]/m.test(body)
+      ? body // inherited from a workspace: left as it is
+      : `\nversion = "0.0.0+crux.${tag}"${body}`;
+  return manifest.slice(0, start) + tagged + manifest.slice(end);
+}
+
 /** Static pass only: which files outside the container reach the logic directly. */
 export function instrumentRust(root: string, config: CruxConfig, files: string[]): string[] {
   const instrument = loadInstrumenter();
@@ -149,9 +174,15 @@ export function buildRust(root: string, config: CruxConfig, mutation: boolean): 
     .filter((file) => file.startsWith('src/') && file.endsWith('.rs'))
     .map((file) => ({ path: file, zone: classify(config, file), source: fs.readFileSync(path.join(root, file), 'utf8') }));
 
-  const buildDir = path.join(cacheDir(), 'build', createHash('sha1').update(root).digest('hex').slice(0, 16));
+  const buildTag = createHash('sha1').update(root).digest('hex').slice(0, 16);
+  const buildDir = path.join(cacheDir(), 'build', buildTag);
   const env = {
-    CARGO_TARGET_DIR: path.join(cacheDir(), 'target'),
+    // Every project made from the template has the same crate name. Each one gets its own
+    // output directory, and its own compiled unit (see `ownUnit`); dependencies stay compiled
+    // once, in the shared build-dir (cargo 1.91 and later; older versions ignore it and
+    // compile them per project).
+    CARGO_TARGET_DIR: path.join(buildDir, 'target'),
+    CARGO_BUILD_BUILD_DIR: path.join(cacheDir(), 'target'),
     RUSTFLAGS: '--cap-lints=warn',
     CARGO_PROFILE_DEV_DEBUG: '0',
     CARGO_PROFILE_DEV_OPT_LEVEL: '1',
@@ -170,7 +201,7 @@ export function buildRust(root: string, config: CruxConfig, mutation: boolean): 
     const files = new Map<string, Buffer>();
     for (const file of all) files.set(file, fs.readFileSync(path.join(root, file)));
     for (const file of output.files) files.set(file.path, Buffer.from(file.source));
-    files.set('Cargo.toml', Buffer.from(manifestText.replace(dependency, `crux = { package = "vaubaan-crux", path = ${JSON.stringify(SDK)} }`)));
+    files.set('Cargo.toml', Buffer.from(ownUnit(manifestText.replace(dependency, `crux = { package = "vaubaan-crux", path = ${JSON.stringify(SDK)} }`), buildTag)));
     sync(buildDir, files);
 
     const res = cargo(['build', '--lib', '--target', TARGET, '--message-format=json', '--manifest-path', path.join(buildDir, 'Cargo.toml')], env);

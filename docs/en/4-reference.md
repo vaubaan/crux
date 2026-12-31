@@ -20,7 +20,7 @@
 |---|---|---|
 | TypeScript | — | |
 | Python | Python 3.10 or newer, on Linux or macOS | `CRUX_PYTHON` names the interpreter (default `python3`) |
-| Rust | cargo and the `wasm32-unknown-unknown` target | `CRUX_CACHE` names the build cache (default `~/.cache/crux`) |
+| Rust | cargo and the `wasm32-unknown-unknown` target | `CRUX_CACHE` names the build cache (default `~/.cache/crux`). Each project is built on its own; with cargo 1.91 or later, dependencies are compiled once for all projects, with an older cargo once per project |
 
 ## `crux.config.json`
 
