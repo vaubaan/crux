@@ -85,13 +85,16 @@ Les zones des fichiers modifiés fixent un minimum. Les preuves le relèvent ens
 | Condition | Effet |
 |---|---|
 | Une porte échoue sur le changement | blocked |
-| Le score ou la couverture baissent et un fichier sim a changé | blocked |
+| Le score ou la couverture baissent, un fichier sim a changé, et le changement n'ajoute aucune action | blocked |
+| Le score ou la couverture baissent, un fichier sim a changé, et le changement ajoute une action | human : de nouvelles actions demandent de nouveaux scénarios et partagent le budget de pas |
 | Le score ou la couverture baissent dans les autres cas | human |
 | La matrice « qui peut faire quoi » a changé | human |
 | Du code vérifié change et le comportement diffère de la base | au moins review |
 | Du code vérifié change et une ligne modifiée n'a jamais été exécutée | au moins review |
 | Une question apparaît que la base n'avait pas | au moins review |
 | Rien de ce qui précède, et seuls des fichiers pure ou docs ont changé | auto |
+
+Quand des instructions exécutées sur la base ne le sont plus, les raisons nomment les premières et `evidence.json` les liste toutes (`coverage.lost`).
 
 Le « comportement » est la suite complète des résultats, effets, logs masqués, états de l'application et états des faux clouds, pour chaque exécution.
 

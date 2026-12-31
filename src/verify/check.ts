@@ -24,6 +24,21 @@ export interface CheckResult {
 
 const pct = (value: number): string => `${Math.round(value * 100)}%`;
 
+/** A place in a source file of the project. */
+export interface Location {
+  readonly file: string;
+  readonly line: number;
+}
+
+/** Pure statements the simulation never ran, in file and line order. */
+export function uncoveredStatements(report: RunnerReport): Location[] {
+  const out: Location[] = [];
+  for (const [file, statements] of Object.entries(report.coverage?.files ?? {})) {
+    for (const [line, , hit] of statements) if (!hit) out.push({ file, line });
+  }
+  return out.sort((a, b) => (a.file === b.file ? a.line - b.line : a.file < b.file ? -1 : 1));
+}
+
 export function evaluate(report: RunnerReport, config: CruxConfig, mutation: boolean): CheckResult {
   const gates: Gate[] = [];
   if (!report.ok || !report.sim || !report.app || !report.coverage) {

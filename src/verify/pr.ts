@@ -13,7 +13,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { containedGate, runCheck, type CheckResult, type Gate } from './check.js';
+import { containedGate, runCheck, uncoveredStatements, type CheckResult, type Gate, type Location } from './check.js';
 import { cacheDir } from './rust.js';
 import type { MutantReport, RunnerReport } from './protocol.js';
 import { classify, loadConfig, normalize, parseConfig, strictest, ZONE_ROUTE, type CruxConfig, type Route, type Zone } from './zones.js';
@@ -55,7 +55,16 @@ export interface Evidence {
   };
   readonly diffCoverage: { lines: number; covered: number; uncovered: { file: string; line: number }[] };
   readonly score: { head: number | null; base: number | null };
-  readonly coverage: { head: number | null; base: number | null };
+  readonly coverage: {
+    head: number | null;
+    base: number | null;
+    /** Pure statements that never ran, on each side. */
+    uncovered: { head: Location[]; base: Location[] };
+    /** Statements that ran on the base and no longer run on the head, at their head line. */
+    lost: Location[];
+  };
+  /** Settings the head made stronger than the base's; both sides ran with them. */
+  readonly strengthened: { setting: string; base: number; head: number }[];
   /** Behavior changes no law noticed. Each one is a question for a human. */
   readonly questions: MutantReport[];
   /** Questions that did not exist on the base. */
@@ -155,6 +164,83 @@ function uncoveredLines(report: RunnerReport, file: string, lines: number[]): { 
   return { executable, uncovered };
 }
 
+/** Maps a line of the base version of a file to the same line in the head version; undefined if it changed. */
+function lineMap(projectDir: string, base: string, file: string): (line: number) => number | undefined {
+  return lineMapFromDiff(git(projectDir, ['diff', '--no-renames', '-U0', '--relative', base, '--', file], true));
+}
+
+/** The same, from the text of a `git diff -U0` of one file. */
+export function lineMapFromDiff(diff: string): (line: number) => number | undefined {
+  const hunks = [...diff.matchAll(/^@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@/gm)].map((match) => ({
+    start: Number(match[1]),
+    removed: match[2] === undefined ? 1 : Number(match[2]),
+    added: match[3] === undefined ? 1 : Number(match[3]),
+  }));
+  return (line) => {
+    let delta = 0;
+    for (const hunk of hunks) {
+      if (hunk.removed === 0) {
+        // Lines inserted after base line `start`.
+        if (line > hunk.start) delta += hunk.added;
+        continue;
+      }
+      if (line < hunk.start) break;
+      if (line < hunk.start + hunk.removed) return undefined;
+      delta += hunk.added - hunk.removed;
+    }
+    return line + delta;
+  };
+}
+
+/** Statements that ran on the base and, at the same place in the head, no longer run. */
+function lostStatements(projectDir: string, base: string, files: ChangedFile[], baseReport: RunnerReport, headReport: RunnerReport): Location[] {
+  const lost: Location[] = [];
+  const status = new Map(files.map((file) => [file.path, file.status]));
+  for (const [file, statements] of Object.entries(baseReport.coverage?.files ?? {})) {
+    if (status.get(file) === 'deleted') continue;
+    const map = status.has(file) ? lineMap(projectDir, base, file) : (line: number) => line;
+    const head = headReport.coverage?.files[file] ?? [];
+    for (const [line, endLine, hit] of statements) {
+      if (!hit) continue;
+      const [from, to] = [map(line), map(endLine)];
+      if (from === undefined || to === undefined) continue;
+      const there = head.find((statement) => statement[0] === from && statement[1] === to);
+      if (there && !there[2]) lost.push({ file, line: from });
+    }
+  }
+  return lost.sort((a, b) => (a.file === b.file ? a.line - b.line : a.file < b.file ? -1 : 1));
+}
+
+/** Settings a change may make stronger, never weaker. */
+const STRONGER: readonly [string, (config: CruxConfig) => number][] = [
+  ['simulation.seeds', (c) => c.simulation.seeds],
+  ['simulation.steps', (c) => c.simulation.steps],
+  ['mutation.seeds', (c) => c.mutation.seeds],
+  ['mutation.budgetMs', (c) => c.mutation.budgetMs],
+  ['gates.minScore', (c) => c.gates.minScore],
+  ['gates.minCoverage', (c) => c.gates.minCoverage],
+];
+
+/**
+ * The base's rules, with every number the head raised taken from the head. More seeds, more
+ * steps, a larger mutation budget or higher thresholds only make the evidence stronger. The
+ * fault rate is not among them: more faults reach the ordinary paths less often.
+ */
+export function strengthen(base: CruxConfig, head: CruxConfig): { config: CruxConfig; strengthened: Evidence['strengthened'] } {
+  const strengthened: Evidence['strengthened'] = [];
+  for (const [setting, read] of STRONGER) {
+    if (read(head) > read(base)) strengthened.push({ setting, base: read(base), head: read(head) });
+  }
+  const raised = (setting: string, value: number): number => strengthened.find((s) => s.setting === setting)?.head ?? value;
+  const config: CruxConfig = {
+    ...base,
+    simulation: { ...base.simulation, seeds: raised('simulation.seeds', base.simulation.seeds), steps: raised('simulation.steps', base.simulation.steps) },
+    mutation: { seeds: raised('mutation.seeds', base.mutation.seeds), budgetMs: raised('mutation.budgetMs', base.mutation.budgetMs) },
+    gates: { minScore: raised('gates.minScore', base.gates.minScore), minCoverage: raised('gates.minCoverage', base.gates.minCoverage) },
+  };
+  return { config, strengthened };
+}
+
 const pct = (value: number | null): string => (value === null ? 'n/a' : `${Math.round(value * 100)}%`);
 
 const VERSION = (JSON.parse(fs.readFileSync(fileURLToPath(new URL('../../../package.json', import.meta.url)), 'utf8')) as { version: string }).version;
@@ -203,7 +289,18 @@ export function runPr(opts: { projectDir: string; base: string; mutation?: boole
   // Rules come from the base commit: a change cannot reclassify its own files.
   const baseConfigText = git(gitRoot, ['show', `${mergeBase}:${prefix ? `${prefix}/` : ''}crux.config.json`], true);
   const rulesFrom: Evidence['rulesFrom'] = baseConfigText ? 'base' : 'head';
-  const config: CruxConfig = baseConfigText ? parseConfig(baseConfigText) : loadConfig(projectDir);
+  let config: CruxConfig = baseConfigText ? parseConfig(baseConfigText) : loadConfig(projectDir);
+  // A change may strengthen the evidence in the same change: more seeds or steps, higher thresholds.
+  let strengthened: Evidence['strengthened'] = [];
+  if (baseConfigText) {
+    let headConfig: CruxConfig | undefined;
+    try {
+      headConfig = loadConfig(projectDir);
+    } catch {
+      headConfig = undefined; // a broken or missing config in the head changes nothing here
+    }
+    if (headConfig) ({ config, strengthened } = strengthen(config, headConfig));
+  }
 
   const files: ChangedFile[] = listChanges(projectDir, mergeBase).map((change) => {
     const zone = classify(config, change.path);
@@ -264,11 +361,22 @@ export function runPr(opts: { projectDir: string; base: string; mutation?: boole
       fr: `La couverture de simulation baisse de ${pct(base.coverage)} à ${pct(head.coverage)}.`,
     });
   }
-  if (weaker && touchesSim) {
+  // New actions must be added to the simulation, and they share its step budget with the old
+  // ones: the drop is then a cost a human weighs, not a way to hide weaker evidence.
+  const added = (head.report.matrix?.actions ?? []).filter((action) => base?.report.matrix && !base.report.matrix.actions.includes(action));
+  const lost = base && head.report.ok ? lostStatements(projectDir, mergeBase, files, base.report, head.report) : [];
+  if (weaker && touchesSim && added.length === 0) {
     blocked = true;
     reasons.push({
       en: 'The simulation itself was edited in the same change: weakening the evidence this way is not allowed.',
       fr: "La simulation elle-même est modifiée dans le même changement : affaiblir les preuves de cette façon n'est pas permis.",
+    });
+  }
+  if (lost.length > 0) {
+    const where = lost.slice(0, 3).map((l) => `${l.file}:${l.line}`).join(', ') + (lost.length > 3 ? ', ...' : '');
+    reasons.push({
+      en: `${lost.length} statement(s) that ran on the base no longer run: ${where}.`,
+      fr: `${lost.length} instruction(s) exécutée(s) sur la base ne le sont plus : ${where}.`,
     });
   }
 
@@ -313,6 +421,20 @@ export function runPr(opts: { projectDir: string; base: string; mutation?: boole
   say(count('unknown'), 'changed file(s) belong to no zone: a human decides, or classify them in crux.config.json.', "fichier(s) modifié(s) n'appartiennent à aucune zone : un humain décide, ou classez-les dans crux.config.json.");
   say(count('edge'), 'changed file(s) talk to the outside world (edge zone): the simulation does not see them, so they are reviewed.', 'fichier(s) modifié(s) parlent au monde extérieur (zone edge) : la simulation ne les voit pas, ils sont donc relus.');
   say(count('sim'), 'changed file(s) shape the simulation itself (sim zone): reviewed, and the score may not drop.', 'fichier(s) modifié(s) façonnent la simulation elle-même (zone sim) : relus, et le score ne peut pas baisser.');
+  if (weaker && touchesSim && added.length > 0) {
+    route = 'human';
+    reasons.push({
+      en: `The change adds ${added.length} action(s) (${added.join(', ')}) and edits the simulation to reach them: a human reviews the new scenarios and accepts the weaker evidence, or asks for more steps.`,
+      fr: `Le changement ajoute ${added.length} action(s) (${added.join(', ')}) et modifie la simulation pour les atteindre : un humain relit les nouveaux scénarios et accepte des preuves plus faibles, ou demande plus de pas.`,
+    });
+  }
+  if (strengthened.length > 0) {
+    const what = strengthened.map((s) => `${s.setting} ${s.base} → ${s.head}`).join(', ');
+    reasons.push({
+      en: `The change strengthens the rules (${what}): base and head both ran with them.`,
+      fr: `Le changement renforce les règles (${what}) : la base et la tête ont toutes deux tourné avec.`,
+    });
+  }
   if (weaker && !touchesSim) {
     route = 'human';
     reasons.push({
@@ -379,7 +501,13 @@ export function runPr(opts: { projectDir: string; base: string; mutation?: boole
     behavior,
     diffCoverage: { lines, covered: lines - uncovered.length, uncovered },
     score: { head: head.score, base: base?.score ?? null },
-    coverage: { head: head.coverage, base: base?.coverage ?? null },
+    coverage: {
+      head: head.coverage,
+      base: base?.coverage ?? null,
+      uncovered: { head: head.report.ok ? uncoveredStatements(head.report) : [], base: base ? uncoveredStatements(base.report) : [] },
+      lost,
+    },
+    strengthened,
     questions,
     newQuestions,
     policy: { matrix: headMatrix, changes },

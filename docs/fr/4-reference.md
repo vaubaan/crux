@@ -16,6 +16,10 @@
 
 `crux pr` ne relance rien quand les fichiers modifiés sont tous dans les zones docs, edge ou hors zone : la simulation ne charge pas ces fichiers, le verdict découle donc des zones et du contrôle `contained` (`--full` force l'exécution complète). Le résultat du commit de base est mis en cache dans `CRUX_CACHE` (`~/.cache/crux` par défaut), par commit, configuration et version de l'outil ; `--no-cache` l'ignore. `--seeds` et `--steps` remplacent la taille de simulation de la configuration pour une exécution de `crux check`.
 
+Les règles de `crux pr` viennent de la base. Un changement peut tout de même relever ces réglages dans son propre `crux.config.json` : `simulation.seeds`, `simulation.steps`, `mutation.seeds`, `mutation.budgetMs`, `gates.minScore`, `gates.minCoverage`. La plus grande valeur est retenue, pour la base comme pour la tête, et listée dans `strengthened`. Une valeur plus basse dans la tête est ignorée. `simulation.faultRate` vient toujours de la base : plus de pannes atteignent moins souvent les chemins ordinaires, ce n'est donc pas simplement plus fort.
+
+`crux check --json` donne `coverage` sous la forme `{ ratio, uncovered }`, où `uncovered` liste les instructions pure jamais exécutées sous la forme `{ file, line }`.
+
 | Le projet est en | La machine doit aussi avoir | Réglage |
 |---|---|---|
 | TypeScript | — | |
@@ -166,7 +170,9 @@ Les défauts ne sont placés que dans les fonctions des fichiers de la zone pure
 | `gates` | Les portes avec leur détail |
 | `behavior` | `identical`, `different` (avec la première étape divergente), `no-base`, ou `not-run` quand aucun fichier simulé n'a changé |
 | `diffCoverage` | Lignes exécutables modifiées, combien ont été exécutées, et celles qui ne l'ont pas été |
-| `score`, `coverage` | Valeurs pour la tête et la base |
+| `score` | Valeurs pour la tête et la base |
+| `coverage` | Taux `head` et `base` ; `uncovered.head` et `uncovered.base`, les instructions jamais exécutées ; `lost`, les instructions exécutées sur la base qui ne le sont plus, à leur ligne dans la tête |
+| `strengthened` | Réglages relevés par le changement, avec les valeurs de la base et de la tête ; les deux côtés ont tourné avec |
 | `questions`, `newQuestions` | Questions ouvertes avec leur exécution témoin ; empreintes absentes de la base |
 | `policy` | La matrice « qui peut faire quoi » et ses changements |
 | `rulesFrom` | `base`, ou `head` quand la base n'a pas encore de configuration |

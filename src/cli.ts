@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runCheck, type CheckResult } from './verify/check.js';
+import { runCheck, uncoveredStatements, type CheckResult } from './verify/check.js';
 import { runPr } from './verify/pr.js';
 import { renderReport, type Lang } from './verify/report.js';
 import { classify, loadConfig, ZONE_ROUTE, type CruxConfig } from './verify/zones.js';
@@ -135,7 +135,7 @@ function main(): number {
 
   if (command === 'check' || command === 'questions') {
     const result = runCheck(dir, tuned(loadConfig(dir), flags), command === 'questions' ? true : mutation);
-    if (flags.json) console.log(JSON.stringify({ ok: result.ok, gates: result.gates, score: result.score, coverage: result.coverage, mutation: result.report.mutation }, null, 2));
+    if (flags.json) console.log(JSON.stringify({ ok: result.ok, gates: result.gates, score: result.score, coverage: { ratio: result.coverage, uncovered: uncoveredStatements(result.report) }, mutation: result.report.mutation }, null, 2));
     else if (command === 'questions') printQuestions(result);
     else printCheck(result);
     return result.ok ? 0 : 1;

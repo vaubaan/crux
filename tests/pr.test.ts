@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test, { after } from 'node:test';
-import { runPr, type Evidence } from '../src/verify/pr.js';
+import { lineMapFromDiff, runPr, strengthen, type Evidence } from '../src/verify/pr.js';
+import { DEFAULT_CONFIG } from '../src/verify/zones.js';
 import { renderReport } from '../src/verify/report.js';
 import { edit, exampleRepo, git, reset } from './helpers.js';
 
@@ -106,6 +107,59 @@ test('weakening the simulation makes the constraint score drop, which blocks the
   }, true);
   assert.equal(evidence.verdict, 'blocked', why(evidence));
   assert.ok(evidence.score.base !== null && evidence.score.head !== null);
+  // What ran on the base and no longer runs is listed, at its head line.
+  assert.ok(evidence.coverage.lost.length > 0);
+  assert.ok(evidence.coverage.lost.some((l) => l.file === 'src/actions/erase.ts'), 'erasure is no longer reached');
+  assert.ok(evidence.coverage.lost.every((l) => evidence.coverage.uncovered.head.some((u) => u.file === l.file && u.line === l.line)));
+  assert.deepEqual(evidence.coverage.uncovered.base, [], 'everything ran on the base');
+  assert.match(why(evidence), /statement\(s\) that ran on the base no longer run: src\//);
+});
+
+// The same weakening, in a change that adds an action: the simulation had to be edited, and the
+// new action shares its step budget. A human weighs the drop; nothing is hidden from them.
+test('a change that adds an action and edits the simulation goes to a human, with what is no longer reached', () => {
+  const evidence = scenario(() => {
+    fs.writeFileSync(
+      path.join(repo, 'src/actions/ping.ts'),
+      "import { defineAction } from '@vaubaan/crux';\nimport type { BoxOffice } from '../domain/tickets.js';\n\nexport const ping = defineAction<BoxOffice>({ name: 'system.ping', about: 'Liveness probe', run: (office) => ({ state: office, outcome: 'pong' }) });\n",
+    );
+    edit(repo, 'src/app.ts', "import { reserve } from './actions/reserve.js';", "import { reserve } from './actions/reserve.js';\nimport { ping } from './actions/ping.js';");
+    edit(repo, 'src/app.ts', 'effectDone, reconcile]', 'effectDone, reconcile, ping]');
+    edit(repo, 'src/policy.ts', "action === 'system.reconcile') {", "action === 'system.reconcile' || action === 'system.ping') {");
+    // Many candidates for the new action: it takes steps away from the old ones.
+    edit(repo, 'src/sim.ts', "    out.push({ action: 'system.reconcile', as: personas.system });", "    out.push({ action: 'system.reconcile', as: personas.system });\n    for (let i = 0; i < 40; i++) out.push({ action: 'system.ping', as: personas.system });");
+  }, true);
+  assert.equal(evidence.verdict, 'human', why(evidence));
+  assert.match(why(evidence), /adds 1 action\(s\) \(system\.ping\)/);
+  assert.ok(evidence.score.head! < evidence.score.base!, 'the score did drop');
+});
+
+test('a change may strengthen the rules it is judged by, never weaken them', () => {
+  const evidence = scenario(() => {
+    edit(repo, 'crux.config.json', '"steps": 24', '"steps": 30');
+    edit(repo, 'crux.config.json', '"faultRate": 0.3', '"faultRate": 0.9');
+  });
+  assert.deepEqual(evidence.strengthened, [{ setting: 'simulation.steps', base: 24, head: 30 }]);
+  assert.match(why(evidence), /strengthens the rules \(simulation\.steps 24 → 30\)/);
+  assert.equal(evidence.behavior.status, 'identical', 'both sides ran with the same, stronger settings');
+  const weaker = scenario(() => edit(repo, 'crux.config.json', '"steps": 24', '"steps": 6'));
+  assert.deepEqual(weaker.strengthened, []);
+});
+
+test('a base line is followed to its head line, and a changed line has none', () => {
+  // Line 2 replaced by two lines, one line inserted after line 5, lines 8-9 deleted.
+  const map = lineMapFromDiff('@@ -2 +2,2 @@\n-a\n+b\n+c\n@@ -5,0 +7 @@\n+d\n@@ -8,2 +10,0 @@\n-e\n-f\n');
+  assert.deepEqual([1, 2, 3, 5, 6, 7, 8, 9, 10].map(map), [1, undefined, 4, 6, 8, 9, undefined, undefined, 10]);
+  assert.equal(lineMapFromDiff('')(42), 42);
+});
+
+test('strengthen: the larger number wins, and the fault rate always comes from the base', () => {
+  const base = DEFAULT_CONFIG;
+  const head = { ...base, simulation: { seeds: 10, steps: 60, faultRate: 0.9 }, gates: { minScore: 0.8, minCoverage: 0.5 } };
+  const { config, strengthened } = strengthen(base, head);
+  assert.deepEqual(config.simulation, { seeds: base.simulation.seeds, steps: 60, faultRate: base.simulation.faultRate });
+  assert.deepEqual(config.gates, { minScore: 0.8, minCoverage: base.gates.minCoverage });
+  assert.deepEqual(strengthened.map((s) => s.setting), ['simulation.steps', 'gates.minScore']);
 });
 
 test('when no file the simulation loads has changed, nothing is run again', () => {

@@ -85,13 +85,16 @@ The zones of the changed files set a minimum. Evidence then raises it, never low
 | Condition | Effect |
 |---|---|
 | A gate fails on the change | blocked |
-| The score or coverage drops and a sim file changed | blocked |
+| The score or coverage drops, a sim file changed, and the change adds no action | blocked |
+| The score or coverage drops, a sim file changed, and the change adds an action | human: new actions need new scenarios and share the step budget |
 | The score or coverage drops otherwise | human |
 | The who-may-do-what matrix changed | human |
 | Verified code changed and behavior differs from the base | at least review |
 | Verified code changed and a changed line never ran | at least review |
 | A question appears that the base did not have | at least review |
 | None of the above, and only pure or docs files changed | auto |
+
+When statements that ran on the base no longer run, the reasons name the first ones and `evidence.json` lists them all (`coverage.lost`).
 
 "Behavior" is the full sequence of outcomes, effects, masked logs, application state and fake-cloud state, for every run.
 

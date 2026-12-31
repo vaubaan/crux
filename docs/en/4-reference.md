@@ -16,6 +16,10 @@
 
 `crux pr` runs nothing again when every changed file is in the docs or edge zone, or in no zone: the simulation does not load those files, so the verdict follows from the zones and the `contained` check (`--full` forces the complete run). The result of the base commit is cached in `CRUX_CACHE` (`~/.cache/crux` by default), by commit, configuration and tool version; `--no-cache` ignores it. `--seeds` and `--steps` override the simulation size of the configuration for one `crux check` run.
 
+The rules of `crux pr` come from the base. A change may still raise these settings in its own `crux.config.json`: `simulation.seeds`, `simulation.steps`, `mutation.seeds`, `mutation.budgetMs`, `gates.minScore`, `gates.minCoverage`. The larger value is used, for the base and the head alike, and listed in `strengthened`. A lower value in the head is ignored. `simulation.faultRate` always comes from the base: more faults reach the ordinary paths less often, so it is not simply stronger.
+
+`crux check --json` gives `coverage` as `{ ratio, uncovered }`, where `uncovered` lists the pure statements that never ran as `{ file, line }`.
+
 | The project is in | The machine also needs | Setting |
 |---|---|---|
 | TypeScript | — | |
@@ -166,7 +170,9 @@ Defects are placed only inside functions of pure-zone files. Loops carry an iter
 | `gates` | The gates with their detail |
 | `behavior` | `identical`, `different` (with the first differing step), `no-base`, or `not-run` when no simulated file changed |
 | `diffCoverage` | Changed executable lines, how many ran, and the ones that did not |
-| `score`, `coverage` | Values for head and base |
+| `score` | Values for head and base |
+| `coverage` | `head` and `base` ratios; `uncovered.head` and `uncovered.base`, the statements that never ran; `lost`, the statements that ran on the base and no longer run, at their head line |
+| `strengthened` | Settings the change raised, with the base and head values; both sides ran with them |
 | `questions`, `newQuestions` | Open questions with their witness run; fingerprints absent from the base |
 | `policy` | The who-may-do-what matrix and its changes |
 | `rulesFrom` | `base`, or `head` when the base has no configuration yet |
