@@ -107,3 +107,53 @@ test('weakening the simulation makes the constraint score drop, which blocks the
   assert.equal(evidence.verdict, 'blocked', why(evidence));
   assert.ok(evidence.score.base !== null && evidence.score.head !== null);
 });
+
+test('when no file the simulation loads has changed, nothing is run again', () => {
+  const docs = scenario(() => fs.writeFileSync(path.join(repo, 'docs-note.md'), '# note\n'));
+  assert.equal(docs.simulated, false);
+  assert.equal(docs.behavior.status, 'not-run');
+  assert.equal(docs.verdict, 'auto', why(docs));
+  assert.deepEqual(docs.gates.map((gate) => gate.id), ['contained']);
+  assert.match(why(docs), /was not run again/);
+  assert.match(renderReport(docs, 'fr'), /non relancée/);
+
+  const adapter = scenario(() => edit(repo, 'src/clouds/payments/adapter.ts', "method: 'POST'", "method: 'PUT'"));
+  assert.equal(adapter.simulated, false);
+  assert.equal(adapter.verdict, 'review', why(adapter));
+
+  // The static containment check still runs: a handler that bypasses the app is blocked.
+  const bypass = scenario(() => {
+    fs.mkdirSync(path.join(repo, 'src/surface'));
+    fs.writeFileSync(path.join(repo, 'src/surface/http.ts'), "import { reserve } from '../actions/reserve.js';\nexport const shortcut = reserve.run;\n");
+  });
+  assert.equal(bypass.simulated, false);
+  assert.equal(bypass.verdict, 'blocked', why(bypass));
+
+  // Asking for the full run is always possible, and a control file always gets one.
+  reset(repo);
+  fs.writeFileSync(path.join(repo, 'docs-note.md'), '# note\n');
+  assert.equal(runPr({ projectDir: repo, base: 'main', mutation: false, full: true }).simulated, true);
+  const control = scenario(() => edit(repo, 'package.json', '"private": true', '"private": false'));
+  assert.equal(control.simulated, true);
+});
+
+test('the result of the base commit is computed once, then read from the cache', () => {
+  const previous = process.env.CRUX_CACHE;
+  process.env.CRUX_CACHE = fs.mkdtempSync(path.join(repo, '..', 'crux-cache-'));
+  try {
+    const change = (): void => edit(repo, 'src/actions/reserve.ts', 'if (seatsTaken(office) >= office.capacity)', 'const full = seatsTaken(office) >= office.capacity;\n    if (full)');
+    const first = scenario(change);
+    const second = scenario(change);
+    assert.equal(first.baseCached, false);
+    assert.equal(second.baseCached, true);
+    assert.equal(second.verdict, first.verdict);
+    assert.equal(second.behavior.status, 'identical');
+    reset(repo);
+    change();
+    assert.equal(runPr({ projectDir: repo, base: 'main', mutation: false, cache: false }).baseCached, false);
+  } finally {
+    fs.rmSync(process.env.CRUX_CACHE, { recursive: true, force: true });
+    if (previous === undefined) delete process.env.CRUX_CACHE;
+    else process.env.CRUX_CACHE = previous;
+  }
+});

@@ -166,6 +166,17 @@ Deux détails de ce workflow comptent :
 - Crux est installé depuis le fichier de verrouillage de la branche de **base** (TypeScript) ou à une version fixée dans le fichier de workflow (Python, Rust), scripts d'installation désactivés : une PR ne peut pas remplacer son propre juge.
 - En Rust, la compilation exécute les scripts de build et les macros de vos dépendances avant que le bac à sable ne démarre. C'est pourquoi `Cargo.toml`, `Cargo.lock` et `build.rs` sont des fichiers de contrôle : les modifier demande un humain.
 
+<details>
+<summary><strong>Quoi lancer, et quand</strong></summary>
+
+- **À chaque PR : `crux pr`.** Une PR qui ne touche que la doc, le front ou des adapters ne coûte presque rien : la simulation n'est pas relancée. Pour les autres, le résultat de la base est calculé une fois par commit puis relu du cache ; en CI, conservez le dossier `CRUX_CACHE` entre les jobs, en ne restaurant que des caches écrits depuis la branche de base.
+- **Si la mutation devient trop longue en PR : `crux pr --no-mutation`.** Le prix est précis : sans mutation, le score n'est pas mesuré sur cette PR, donc un affaiblissement des lois n'y est pas vu. Compensez par une exécution complète planifiée sur la branche principale.
+- **De nuit ou chaque semaine, sur la branche principale : `crux check --seeds 1000`.** Mutation complète et beaucoup plus de graines qu'en PR. C'est là que sortent les séquences rares.
+- Limiter la mutation aux fonctions modifiées n'existe pas encore.
+- Le workflow de départ installe Crux hors du projet, dans `/tmp`, depuis la branche de base : c'est voulu, une PR ne doit pas pouvoir remplacer son juge. En local, installez-le en dépendance de développement du projet ; les deux dispositions sont testées à chaque publication.
+
+</details>
+
 ## Étape 5 — Activer l'auto-merge (une heure)
 
 1. Ajoutez des entrées `CODEOWNERS` pour les zones spec et control (le projet de départ contient un exemple).

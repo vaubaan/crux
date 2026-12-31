@@ -18,6 +18,8 @@ export interface Principal {
   readonly verified?: boolean;
   /** Agents: did a human approve this delegation? */
   readonly approved?: boolean;
+  /** Agents: id of the person the agent acts for. Policies and laws may rely on it. */
+  readonly onBehalfOf?: string;
 }
 
 export interface Decision {

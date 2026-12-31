@@ -109,6 +109,7 @@ class Runtime:
         return result
 
     def _deliver(self, batch):
+        ran = []
         while batch:
             replies = [(item, self._call(item)) for item in batch]
             batch = []
@@ -117,13 +118,23 @@ class Runtime:
                 result = self._apply(command, answered=item["key"])
                 if result:
                     batch.extend(result["effects"])
+                    ran.append({"action": command["action"], **_answer(result)})
+        for reply in ran:
+            reply.pop("denied", None)
+        return ran
 
     def dispatch(self, command):
         """Returns once the command and every effect and reply it triggered are processed."""
         with self._lock:
             result = self._apply(command)
-            self._deliver(result["effects"])
-            return _answer(result)
+            replies = self._deliver(result["effects"])
+            answer = _answer(result)
+            if replies:
+                answer["replies"] = replies
+                outputs = [reply["output"] for reply in replies if "output" in reply]
+                if outputs:
+                    answer["output"] = outputs[-1]
+            return answer
 
     def query(self, command):
         """A read: the same guard and the same action code, and nothing is written.

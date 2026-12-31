@@ -57,12 +57,23 @@ impl Store for MemoryStore {
     }
 }
 
-/// What the caller gets back. `output` is the data the action returned, if any.
+/// What one action of the chain did.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReplyAnswer {
+    pub action: String,
+    pub outcome: String,
+    pub output: Option<Value>,
+}
+
+/// What the caller gets back. `outcome` and `denied` are those of the command itself.
+/// `output` is the last data handed back along the chain: by the command, or by a reply
+/// action that received a provider's answer. `replies` lists every reply action that ran.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Answer {
     pub outcome: String,
     pub denied: bool,
     pub output: Option<Value>,
+    pub replies: Vec<ReplyAnswer>,
 }
 
 pub struct Runtime<S, T: Store> {
@@ -134,7 +145,8 @@ impl<S: Serialize + DeserializeOwned, T: Store> Runtime<S, T> {
         Ok(done)
     }
 
-    fn deliver(&mut self, first: Vec<Effect>) -> Result<(), String> {
+    fn deliver(&mut self, first: Vec<Effect>) -> Result<Vec<ReplyAnswer>, String> {
+        let mut ran = Vec::new();
         let mut batch = first;
         while !batch.is_empty() {
             let replies: Vec<(Effect, Value)> = batch.into_iter().map(|effect| { let reply = self.call(&effect); (effect, reply) }).collect();
@@ -142,19 +154,23 @@ impl<S: Serialize + DeserializeOwned, T: Store> Runtime<S, T> {
             for (effect, reply) in replies {
                 let command = effect.reply.as_ref().map(|action| Command { action: action.clone(), input: Some(reply), who: Principal::new("system", "crux:reply"), tenant: None });
                 if let Some(result) = self.apply(command.as_ref(), Some(&effect.key))? {
+                    if let Some(command) = &command {
+                        ran.push(ReplyAnswer { action: command.action.clone(), outcome: result.outcome.clone(), output: result.output.clone() });
+                    }
                     batch.extend(result.effects);
                 }
             }
         }
-        Ok(())
+        Ok(ran)
     }
 
     /// Returns once the command and every effect and reply it triggered are processed.
     pub fn dispatch(&mut self, command: Command) -> Result<Answer, String> {
         let result = self.apply(Some(&command), None)?.ok_or_else(|| "no command was processed".to_string())?;
-        let answer = Answer { outcome: result.outcome.clone(), denied: result.denied, output: result.output.clone() };
-        self.deliver(result.effects)?;
-        Ok(answer)
+        let (outcome, denied, own) = (result.outcome.clone(), result.denied, result.output.clone());
+        let replies = self.deliver(result.effects)?;
+        let output = replies.iter().rev().find_map(|reply| reply.output.clone()).or(own);
+        Ok(Answer { outcome, denied, output, replies })
     }
 
     /// A read: the same guard and the same action code, and nothing is written.
@@ -179,7 +195,7 @@ impl<S: Serialize + DeserializeOwned, T: Store> Runtime<S, T> {
         if let Some(log) = self.log.as_mut() {
             result.logs.iter().for_each(|record| log(record));
         }
-        Ok(Answer { outcome: result.outcome, denied: result.denied, output: result.output })
+        Ok(Answer { outcome: result.outcome, denied: result.denied, output: result.output, replies: Vec::new() })
     }
 
     /// Delivers the effects a previous process left pending, and says how many.
@@ -218,7 +234,7 @@ mod tests {
         let status = reply["status"].as_str().unwrap_or("?").to_string();
         state.seqs.push(ctx.seq);
         state.status = status.clone();
-        Step::new(state, &status)
+        Step::new(state, &status).output(json!({ "receipt": reply["result"] }))
     }
 
     fn status(state: Pay, _input: Value, _ctx: &Ctx) -> Step<Pay> {
@@ -272,7 +288,9 @@ mod tests {
     fn reply_is_dispatched_and_the_counter_continues() {
         let (store, calls) = (Shared::default(), Rc::new(RefCell::new(Vec::new())));
         let answer = create_runtime(app(), bank(&calls), store.clone(), Box::new(|| 7)).dispatch(command()).unwrap();
-        assert_eq!(answer, Answer { outcome: "started".into(), denied: false, output: None });
+        let receipt = Some(json!({ "receipt": "receipt" }));
+        let replies = vec![ReplyAnswer { action: "done".into(), outcome: "ok".into(), output: receipt.clone() }];
+        assert_eq!(answer, Answer { outcome: "started".into(), denied: false, output: receipt, replies });
         create_runtime(app(), bank(&calls), store.clone(), Box::new(|| 7)).dispatch(command()).unwrap();
         let saved = store.inner.borrow().saved.clone().unwrap();
         assert_eq!(saved.state["status"], "ok");
@@ -285,7 +303,7 @@ mod tests {
         let store = Shared::default();
         let mut runtime = create_runtime(app(), vec![], store.clone(), Box::new(|| 7));
         let read = Command { action: "status".into(), ..command() };
-        assert_eq!(runtime.query(read.clone()).unwrap(), Answer { outcome: "read".into(), denied: false, output: Some(json!({ "status": "new" })) });
+        assert_eq!(runtime.query(read.clone()).unwrap(), Answer { outcome: "read".into(), denied: false, output: Some(json!({ "status": "new" })), replies: vec![] });
         assert!(store.inner.borrow().saved.is_none(), "nothing is written");
         let anonymous = Command { who: Principal::new("anonymous", "a"), ..read };
         assert!(runtime.query(anonymous).unwrap().denied);

@@ -26,7 +26,7 @@ const app = defineApp<{ status: string; tries: number }>({
       }),
     }),
     defineAction({ name: 'status', about: 'status', run: (state) => ({ state, outcome: 'read', output: { status: state.status, tries: state.tries } }) }),
-    defineAction({ name: 'done', about: 'done', run: (state, reply: { status: string }) => ({ state: { ...state, status: reply.status }, outcome: reply.status }) }),
+    defineAction({ name: 'done', about: 'done', run: (state, reply: { status: string; result: string }) => ({ state: { ...state, status: reply.status }, outcome: reply.status, output: { receipt: reply.result } }) }),
   ],
 });
 
@@ -36,7 +36,8 @@ test('production runtime: same kernel, real adapter, reply dispatched, logs mask
   const store = memoryStore<{ status: string; tries: number }>();
   const runtime = createRuntime(app, { store, log: (r) => logs.push(r), now: () => 7, adapters: { bank: async (effect) => (calls.push(effect), 'receipt') } });
   const answer = await runtime.dispatch({ action: 'pay', who: owner });
-  assert.deepEqual(answer, { outcome: 'started', denied: false });
+  // The caller gets what the reply action handed back once the provider answered.
+  assert.deepEqual(answer, { outcome: 'started', denied: false, output: { receipt: 'receipt' }, replies: [{ action: 'done', outcome: 'ok', output: { receipt: 'receipt' } }] });
   assert.equal(calls.length, 1);
   assert.equal(calls[0]!.key, 'p1');
   assert.equal(store.peek()!.status, 'ok');

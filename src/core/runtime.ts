@@ -51,11 +51,23 @@ export interface RuntimeOptions<S> {
   readonly timeouts?: Readonly<Record<string, number>>;
 }
 
-/** What the caller gets back. `output` is the data the action returned, if any. */
+/** What one action of the chain did. */
+export interface ReplyAnswer {
+  readonly action: string;
+  readonly outcome: string;
+  readonly output?: Json;
+}
+
+/**
+ * What the caller gets back. `outcome` and `denied` are those of the command itself.
+ * `output` is the last data handed back along the chain: by the command, or by a reply
+ * action that received a provider's answer. `replies` lists every reply action that ran.
+ */
 export interface Answer {
   readonly outcome: string;
   readonly denied: boolean;
   readonly output?: Json;
+  readonly replies?: readonly ReplyAnswer[];
 }
 
 export interface Runtime {
@@ -136,7 +148,8 @@ export function createRuntime<S>(app: AppDef<S>, opts: RuntimeOptions<S>): Runti
   };
 
   /** Calls the adapters of a batch of effects, applies their replies, and goes on with the effects those produce. */
-  const deliver = async (first: readonly Effect[]): Promise<void> => {
+  const deliver = async (first: readonly Effect[]): Promise<ReplyAnswer[]> => {
+    const ran: ReplyAnswer[] = [];
     let batch = first;
     while (batch.length > 0) {
       const replies: [Effect, EffectReply][] = [];
@@ -144,10 +157,13 @@ export function createRuntime<S>(app: AppDef<S>, opts: RuntimeOptions<S>): Runti
       const next: Effect[] = [];
       for (const [effect, reply] of replies) {
         const command = effect.reply ? { action: effect.reply, input: reply as unknown as JsonObject, who: REPLY_PRINCIPAL } : undefined;
-        next.push(...((await apply(command, effect.key))?.effects ?? []));
+        const result = await apply(command, effect.key);
+        if (result && command) ran.push({ action: command.action, outcome: result.outcome, ...(result.output === undefined ? {} : { output: result.output }) });
+        next.push(...(result?.effects ?? []));
       }
       batch = next;
     }
+    return ran;
   };
 
   const queued = <T>(work: () => Promise<T>): Promise<T> => {
@@ -160,8 +176,10 @@ export function createRuntime<S>(app: AppDef<S>, opts: RuntimeOptions<S>): Runti
     dispatch: (command) =>
       queued(async () => {
         const result = (await apply(command))!;
-        await deliver(result.effects);
-        return answer(result);
+        const replies = await deliver(result.effects);
+        const last = [...replies].reverse().find((reply) => reply.output !== undefined);
+        const own = answer(result);
+        return replies.length === 0 ? own : { ...own, ...(last ? { output: last.output } : {}), replies };
       }),
     query: (command) =>
       queued(async () => {

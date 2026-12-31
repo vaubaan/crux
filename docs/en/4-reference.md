@@ -7,12 +7,14 @@
 | Command | What it does | Exit code |
 |---|---|---|
 | `crux init <dir> [--stack ts\|python\|rust]` | Creates the starter project in the given language (default `ts`) | 0 |
-| `crux check [dir] [--no-mutation] [--json]` | Runs the eight gates on the current tree | 0 green, 1 not green |
+| `crux check [dir] [--no-mutation] [--json] [--seeds <n>] [--steps <n>]` | Runs the eight gates on the current tree | 0 green, 1 not green |
 | `crux questions [dir]` | Lists behavior no law covers | 0 green, 1 not green |
-| `crux pr [dir] --base <ref> [--out <dir>] [--lang en\|fr] [--no-mutation] [--json]` | Computes the verdict for the working tree against `<ref>`; writes `evidence.json` and `report.html` to `crux-out/` | 0 unless blocked |
+| `crux pr [dir] --base <ref> [--out <dir>] [--lang en\|fr] [--no-mutation] [--json] [--full] [--no-cache]` | Computes the verdict for the working tree against `<ref>`; writes `evidence.json` and `report.html` to `crux-out/` | 0 unless blocked |
 | `crux zone <file...>` | Prints the zone of each file and what a change needs | 0 |
 
 `crux pr` compares the working tree, including uncommitted and untracked files, with the merge base of `<ref>` and `HEAD`. In GitHub Actions it also writes `verdict=<value>` to the step outputs.
+
+`crux pr` runs nothing again when every changed file is in the docs or edge zone, or in no zone: the simulation does not load those files, so the verdict follows from the zones and the `contained` check (`--full` forces the complete run). The result of the base commit is cached in `CRUX_CACHE` (`~/.cache/crux` by default), by commit, configuration and tool version; `--no-cache` ignores it. `--seeds` and `--steps` override the simulation size of the configuration for one `crux check` run.
 
 | The project is in | The machine also needs | Setting |
 |---|---|---|
@@ -81,14 +83,14 @@ defineCloud({ name, about, ops, fields })          // fields: public | internal 
 defineLaw<S>({ id, statement, when: 'always' | 'settled', check: (world) => true | 'why not' })
 defineFake<C>({ init, handle: (cloud, effect) => ({ cloud, result?, events? }) })
 defineSim({ app, fakes, scenarios: (world) => Candidate[], settle?: (world) => Candidate[] })
-createRuntime(app, { adapters, store, log?, now?, timeoutMs?, timeouts? })   // production: { dispatch(command), query(command), recover() }
+createRuntime(app, { adapters, store, log?, now?, timeoutMs?, timeouts? })   // production: { dispatch(command), query(command), recover() }; dispatch → { outcome, denied, output?, replies? }
 // Store<S>: { transact(step) } where step(saved | undefined) returns { save?, value }, and saved is { state, outbox, seq }
 checkStore(sim, (seed) => store, { seeds?, steps?, faultRate? })   // tests: { states, issues: [{ seed, step, where, wrote, read }] }
 ```
 
 | Type | Fields |
 |---|---|
-| `Principal` | `kind` (`user`, `agent`, `webhook`, `system`, `anonymous`), `id`, `tenant?`, `roles?`, `scopes?`, `verified?`, `approved?` |
+| `Principal` | `kind` (`user`, `agent`, `webhook`, `system`, `anonymous`), `id`, `tenant?`, `roles?`, `scopes?`, `verified?`, `approved?`, `onBehalfOf?` |
 | `Ctx` | `who`, `tenant`, `now` (logical clock), `seq` (dispatch counter) |
 | `Effect` | `cloud`, `op`, `input`, `key` (idempotency), `reply?` (action that receives the answer) |
 | `EffectReply` | `key`, `status` (`ok`, `error`, `timeout`), `result` |
@@ -162,9 +164,10 @@ Defects are placed only inside functions of pure-zone files. Loops carry an iter
 | `reasons` | Sentences in English and French |
 | `files` | Path, status, zone and route of each changed file |
 | `gates` | The gates with their detail |
-| `behavior` | `identical`, `different` (with the first differing step) or `no-base` |
+| `behavior` | `identical`, `different` (with the first differing step), `no-base`, or `not-run` when no simulated file changed |
 | `diffCoverage` | Changed executable lines, how many ran, and the ones that did not |
 | `score`, `coverage` | Values for head and base |
 | `questions`, `newQuestions` | Open questions with their witness run; fingerprints absent from the base |
 | `policy` | The who-may-do-what matrix and its changes |
 | `rulesFrom` | `base`, or `head` when the base has no configuration yet |
+| `simulated`, `baseCached` | Whether the simulation was run again; whether the base result came from the cache |

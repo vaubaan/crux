@@ -166,6 +166,17 @@ Two details of that workflow matter:
 - Crux is installed from the **base** branch's lockfile (TypeScript) or at a version pinned in the workflow file (Python, Rust), with install scripts disabled, so a pull request cannot replace its own judge.
 - In Rust, building runs the build scripts and macros of your dependencies before the sandbox starts. `Cargo.toml`, `Cargo.lock` and `build.rs` are control files for that reason: changing them needs a human.
 
+<details>
+<summary><strong>What to run, and when</strong></summary>
+
+- **On every pull request: `crux pr`.** A pull request that only touches docs, front-end code or adapters costs almost nothing: the simulation is not run again. For the others, the base result is computed once per commit and then read from the cache; in CI, keep the `CRUX_CACHE` folder between jobs, restoring only caches written from the base branch.
+- **If mutation becomes too slow on pull requests: `crux pr --no-mutation`.** The price is precise: without mutation the score is not measured on that pull request, so weakened laws are not seen there. Make up for it with a scheduled complete run on the main branch.
+- **Nightly or weekly, on the main branch: `crux check --seeds 1000`.** Complete mutation and many more seeds than on pull requests. This is where rare sequences come out.
+- Limiting mutation to the functions that changed does not exist yet.
+- The starter workflow installs Crux outside the project, in `/tmp`, from the base branch: this is deliberate, a pull request must not be able to replace its judge. Locally, install it as a development dependency of the project; both layouts are tested at each release.
+
+</details>
+
 ## Step 5 — Turn on auto-merge (one hour)
 
 1. Add `CODEOWNERS` entries for the spec and control zones (the starter has an example).

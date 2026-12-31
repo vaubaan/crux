@@ -11,7 +11,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { runCheck, type CheckResult, type Gate } from './check.js';
+import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { containedGate, runCheck, type CheckResult, type Gate } from './check.js';
+import { cacheDir } from './rust.js';
 import type { MutantReport, RunnerReport } from './protocol.js';
 import { classify, loadConfig, normalize, parseConfig, strictest, ZONE_ROUTE, type CruxConfig, type Route, type Zone } from './zones.js';
 
@@ -35,6 +38,10 @@ export interface Evidence {
   readonly base: { ref: string; commit: string };
   /** Where the rules came from. `head` only when the base has no crux.config.json yet. */
   readonly rulesFrom: 'base' | 'head';
+  /** False when no simulated file changed: nothing was run, the verdict follows from the zones. */
+  readonly simulated: boolean;
+  /** True when the result of the base commit came from the local cache. */
+  readonly baseCached: boolean;
   readonly verdict: Verdict;
   /** Strictest route required by the zones of the changed files alone. */
   readonly floor: Route;
@@ -42,7 +49,7 @@ export interface Evidence {
   readonly files: ChangedFile[];
   readonly gates: Gate[];
   readonly behavior: {
-    status: 'identical' | 'different' | 'no-base';
+    status: 'identical' | 'different' | 'no-base' | 'not-run';
     /** First step where base and head disagree. */
     firstDifference?: { seed: number; step: number; base: string; head: string };
   };
@@ -150,7 +157,42 @@ function uncoveredLines(report: RunnerReport, file: string, lines: number[]): { 
 
 const pct = (value: number | null): string => (value === null ? 'n/a' : `${Math.round(value * 100)}%`);
 
-export function runPr(opts: { projectDir: string; base: string; mutation?: boolean }): Evidence {
+const VERSION = (JSON.parse(fs.readFileSync(fileURLToPath(new URL('../../../package.json', import.meta.url)), 'utf8')) as { version: string }).version;
+
+/** Zones whose files the sandbox never loads: changing only these cannot change what the simulation computes. */
+const UNSIMULATED: readonly Zone[] = ['docs', 'edge', 'unknown'];
+
+/**
+ * The result of a commit never changes: it is kept, keyed by everything it depends on.
+ * The cache is written by this process, never by project code.
+ */
+function cached(key: string[], enabled: boolean, compute: () => CheckResult | undefined): { result: CheckResult | undefined; hit: boolean } {
+  const file = path.join(cacheDir(), 'base', `${createHash('sha256').update(JSON.stringify(key)).digest('hex').slice(0, 32)}.json`);
+  if (enabled && fs.existsSync(file)) {
+    try {
+      return { result: JSON.parse(fs.readFileSync(file, 'utf8')) as CheckResult, hit: true };
+    } catch {
+      // an unreadable entry is computed again
+    }
+  }
+  const result = compute();
+  if (enabled && result) {
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(`${file}.tmp`, JSON.stringify(result));
+      fs.renameSync(`${file}.tmp`, file);
+      // Keep the most recent entries only.
+      const entries = fs.readdirSync(path.dirname(file)).map((name) => path.join(path.dirname(file), name));
+      const byAge = entries.map((entry) => ({ entry, at: fs.statSync(entry).mtimeMs })).sort((a, b) => b.at - a.at);
+      for (const old of byAge.slice(40)) fs.rmSync(old.entry, { force: true });
+    } catch {
+      // the cache is an optimization: a read-only disk changes nothing else
+    }
+  }
+  return { result, hit: false };
+}
+
+export function runPr(opts: { projectDir: string; base: string; mutation?: boolean; cache?: boolean; full?: boolean }): Evidence {
   const started = Date.now();
   const projectDir = fs.realpathSync(opts.projectDir);
   const gitRoot = fs.realpathSync(git(projectDir, ['rev-parse', '--show-toplevel']).trim());
@@ -169,17 +211,30 @@ export function runPr(opts: { projectDir: string; base: string; mutation?: boole
   });
   const floor = strictest(files.map((file) => file.route));
 
-  const head: CheckResult = runCheck(projectDir, config, mutation);
+  // Nothing the sandbox loads has changed: the simulation would compute what it computed
+  // on the base. Only the static containment check still has something to say.
+  const simulated = opts.full === true || rulesFrom !== 'base' || !files.every((file) => UNSIMULATED.includes(file.zone));
+  let head: CheckResult;
   let base: CheckResult | undefined;
-  if (rulesFrom === 'base') {
-    const extracted = extractBase(gitRoot, mergeBase, prefix);
-    try {
-      if (fs.existsSync(path.join(extracted.dir, config.sim))) {
-        const result = runCheck(extracted.dir, config, mutation);
-        if (result.report.ok) base = result;
-      }
-    } finally {
-      extracted.cleanup();
+  let baseCached = false;
+  if (!simulated) {
+    const { gate, containment } = containedGate(projectDir, config);
+    head = { ok: gate.ok, gates: [gate], report: { ok: true }, score: null, coverage: null, containment };
+  } else {
+    head = runCheck(projectDir, config, mutation);
+    if (rulesFrom === 'base') {
+      const found = cached([VERSION, process.version, mergeBase, prefix, JSON.stringify(config), String(mutation)], opts.cache !== false, () => {
+        const extracted = extractBase(gitRoot, mergeBase, prefix);
+        try {
+          if (!fs.existsSync(path.join(extracted.dir, config.sim))) return undefined;
+          const result = runCheck(extracted.dir, config, mutation);
+          return result.report.ok ? result : undefined;
+        } finally {
+          extracted.cleanup();
+        }
+      });
+      base = found.result;
+      baseCached = found.hit;
     }
   }
 
@@ -217,7 +272,7 @@ export function runPr(opts: { projectDir: string; base: string; mutation?: boole
     });
   }
 
-  const behavior: Evidence['behavior'] = base && head.report.ok && head.report.sim ? compareBehavior(base.report, head.report) : { status: 'no-base' };
+  const behavior: Evidence['behavior'] = !simulated ? { status: 'not-run' } : base && head.report.ok && head.report.sim ? compareBehavior(base.report, head.report) : { status: 'no-base' };
 
   let lines = 0;
   const uncovered: { file: string; line: number }[] = [];
@@ -302,12 +357,20 @@ export function runPr(opts: { projectDir: string; base: string; mutation?: boole
     reasons.push({ en: `${newQuestions.length} new behavior(s) no law covers.`, fr: `${newQuestions.length} nouveau(x) comportement(s) qu'aucune loi ne couvre.` });
   }
   if (files.length === 0) reasons.push({ en: 'No file changed.', fr: 'Aucun fichier modifié.' });
+  if (!simulated && files.length > 0) {
+    reasons.push({
+      en: 'No file the simulation loads has changed: it was not run again, and the verdict follows from the zones.',
+      fr: "Aucun fichier chargé par la simulation n'a changé : elle n'a pas été relancée, et le verdict découle des zones.",
+    });
+  }
 
   return {
     schema: 'crux-evidence/1',
     project: head.report.app?.name ?? path.basename(projectDir),
     base: { ref: opts.base, commit: mergeBase.slice(0, 12) },
     rulesFrom,
+    simulated,
+    baseCached,
     verdict: blocked ? 'blocked' : route,
     floor,
     reasons,

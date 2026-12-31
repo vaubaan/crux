@@ -29,11 +29,14 @@ pub struct Principal {
     pub verified: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approved: Option<bool>,
+    /// Agents: id of the person the agent acts for. Policies and laws may rely on it.
+    #[serde(default, rename = "onBehalfOf", skip_serializing_if = "Option::is_none")]
+    pub on_behalf_of: Option<String>,
 }
 
 impl Principal {
     pub fn new(kind: &str, id: &str) -> Self {
-        Principal { kind: kind.into(), id: id.into(), tenant: None, roles: None, scopes: None, verified: None, approved: None }
+        Principal { kind: kind.into(), id: id.into(), tenant: None, roles: None, scopes: None, verified: None, approved: None, on_behalf_of: None }
     }
     pub fn tenant(mut self, tenant: &str) -> Self {
         self.tenant = Some(tenant.into());
@@ -53,6 +56,10 @@ impl Principal {
     }
     pub fn verified(mut self, verified: bool) -> Self {
         self.verified = Some(verified);
+        self
+    }
+    pub fn on_behalf_of(mut self, person: &str) -> Self {
+        self.on_behalf_of = Some(person.into());
         self
     }
     pub fn has_role(&self, role: &str) -> bool {

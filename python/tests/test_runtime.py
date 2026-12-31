@@ -18,7 +18,7 @@ def pay(state, input, ctx):
 
 @action("done", "done")
 def done(state, reply, ctx):
-    return step({"status": reply["status"], "seqs": state["seqs"] + [ctx.seq]}, reply["status"])
+    return step({"status": reply["status"], "seqs": state["seqs"] + [ctx.seq]}, reply["status"], output={"receipt": reply["result"]})
 
 
 @action("status", "status")
@@ -52,7 +52,8 @@ class RuntimeTest(unittest.TestCase):
         store = MemoryStore()
         adapters = {"bank": lambda effect: "receipt"}
         answer = create_runtime(APP, adapters, store).dispatch({"action": "pay", "who": OWNER})
-        self.assertEqual(answer, {"outcome": "started", "denied": False})
+        receipt = {"receipt": "receipt"}
+        self.assertEqual(answer, {"outcome": "started", "denied": False, "output": receipt, "replies": [{"action": "done", "outcome": "ok", "output": receipt}]})
         self.assertEqual(store.state["status"], "ok")
         self.assertEqual(store.outbox, [])
         create_runtime(APP, adapters, store).dispatch({"action": "pay", "who": OWNER})

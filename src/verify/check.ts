@@ -86,9 +86,8 @@ export function evaluate(report: RunnerReport, config: CruxConfig, mutation: boo
   return { ok: gates.every((gate) => gate.ok), gates, report, score, coverage };
 }
 
-export function runCheck(projectDir: string, config: CruxConfig, mutation = true): CheckResult {
-  const result = evaluate(runSandbox({ root: projectDir, config, mutation }), config, mutation);
-  if (!result.report.ok) return result;
+/** The static part of a check: nothing is run, only imports and line counts are read. */
+export function containedGate(projectDir: string, config: CruxConfig): { gate: Gate; containment: Containment } {
   const found = containment(projectDir, config);
   const total = Object.values(found.lines).reduce((a, b) => a + b, 0) || 1;
   const share = (...zones: string[]): string => pct(zones.reduce((sum, zone) => sum + (found.lines[zone] ?? 0), 0) / total);
@@ -99,6 +98,13 @@ export function runCheck(projectDir: string, config: CruxConfig, mutation = true
       ? `no code outside the container reaches the logic directly; source lines: ${share('pure')} verified, ${share('spec', 'sim')} rules and simulation, ${share('edge')} edge, ${share('unknown')} outside every zone`
       : `code outside the container reaches the logic without going through the app: ${found.bypass.join('; ')}`,
   };
+  return { gate, containment: found };
+}
+
+export function runCheck(projectDir: string, config: CruxConfig, mutation = true): CheckResult {
+  const result = evaluate(runSandbox({ root: projectDir, config, mutation }), config, mutation);
+  if (!result.report.ok) return result;
+  const { gate, containment: found } = containedGate(projectDir, config);
   const gates = [...result.gates, gate];
   return { ...result, gates, ok: gates.every((entry) => entry.ok), containment: found };
 }

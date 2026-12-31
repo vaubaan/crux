@@ -6,17 +6,18 @@ import { fileURLToPath } from 'node:url';
 import { runCheck, type CheckResult } from './verify/check.js';
 import { runPr } from './verify/pr.js';
 import { renderReport, type Lang } from './verify/report.js';
-import { classify, loadConfig, ZONE_ROUTE } from './verify/zones.js';
+import { classify, loadConfig, ZONE_ROUTE, type CruxConfig } from './verify/zones.js';
 
 const HELP = `crux — measured trust for AI-written code
 
   crux init <dir>                 Create a working starter project (the ticket-box example)
         [--stack ts|python|rust]
   crux check [dir]                Simulate, check purity, and measure the constraint score
-        [--no-mutation] [--json]
+        [--no-mutation] [--json] [--seeds <n>] [--steps <n>]
   crux questions [dir]            List behaviors no law covers (surviving mutants)
   crux pr [dir] --base <ref>      Decide who must look at the current change
         [--out <dir>] [--lang en|fr] [--no-mutation] [--json]
+        [--full] [--no-cache]
   crux zone <file...>             Say which zone each file is in, and what a change needs
 
 Exit codes: 0 green · 1 blocked or failing · 2 usage error`;
@@ -37,7 +38,7 @@ function parse(argv: string[]): Args {
     }
     const name = arg.slice(2);
     const next = argv[i + 1];
-    if (['base', 'out', 'lang', 'stack'].includes(name) && next !== undefined) {
+    if (['base', 'out', 'lang', 'stack', 'seeds', 'steps'].includes(name) && next !== undefined) {
       flags[name] = next;
       i++;
     } else {
@@ -105,6 +106,18 @@ function init(target: string, stack: keyof typeof STACKS): number {
   return 0;
 }
 
+/** Command-line overrides of the simulation size, for a longer run on a schedule. */
+function tuned(config: CruxConfig, flags: Args['flags']): CruxConfig {
+  const size = (name: 'seeds' | 'steps'): number => {
+    const value = flags[name];
+    if (value === undefined) return config.simulation[name];
+    const parsed = Number(value);
+    if (!Number.isInteger(parsed) || parsed < 1) throw new Error(`--${name} must be a positive integer.`);
+    return parsed;
+  };
+  return { ...config, simulation: { ...config.simulation, seeds: size('seeds'), steps: size('steps') } };
+}
+
 function main(): number {
   const { positional, flags } = parse(process.argv.slice(2));
   const command = positional[0];
@@ -121,7 +134,7 @@ function main(): number {
   const mutation = !flags['no-mutation'];
 
   if (command === 'check' || command === 'questions') {
-    const result = runCheck(dir, loadConfig(dir), command === 'questions' ? true : mutation);
+    const result = runCheck(dir, tuned(loadConfig(dir), flags), command === 'questions' ? true : mutation);
     if (flags.json) console.log(JSON.stringify({ ok: result.ok, gates: result.gates, score: result.score, coverage: result.coverage, mutation: result.report.mutation }, null, 2));
     else if (command === 'questions') printQuestions(result);
     else printCheck(result);
@@ -130,7 +143,7 @@ function main(): number {
 
   if (command === 'pr') {
     if (typeof flags.base !== 'string') return (console.error('Usage: crux pr [dir] --base <ref>'), 2);
-    const evidence = runPr({ projectDir: dir, base: flags.base, mutation });
+    const evidence = runPr({ projectDir: dir, base: flags.base, mutation, cache: !flags['no-cache'], full: flags.full === true });
     const lang: Lang = flags.lang === 'fr' ? 'fr' : 'en';
     const out = path.resolve(dir, typeof flags.out === 'string' ? flags.out : 'crux-out');
     fs.mkdirSync(out, { recursive: true });
@@ -140,7 +153,8 @@ function main(): number {
     if (flags.json) {
       console.log(JSON.stringify(evidence, null, 2));
     } else {
-      console.log(`Verdict: ${evidence.verdict.toUpperCase()}   (base ${evidence.base.commit}, rules from ${evidence.rulesFrom}, ${evidence.ms} ms)`);
+      const how = !evidence.simulated ? ', simulation not needed' : evidence.baseCached ? ', base from cache' : '';
+      console.log(`Verdict: ${evidence.verdict.toUpperCase()}   (base ${evidence.base.commit}, rules from ${evidence.rulesFrom}${how}, ${evidence.ms} ms)`);
       for (const reason of evidence.reasons) console.log(`  - ${reason[lang]}`);
       console.log(`  score ${pct(evidence.score.head)} (base ${pct(evidence.score.base)}) · coverage ${pct(evidence.coverage.head)} · behavior ${evidence.behavior.status} · changed lines run ${evidence.diffCoverage.covered}/${evidence.diffCoverage.lines}`);
       console.log(`  report: ${path.join(out, 'report.html')}`);

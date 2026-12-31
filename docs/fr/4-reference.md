@@ -7,12 +7,14 @@
 | Commande | Ce qu'elle fait | Code de sortie |
 |---|---|---|
 | `crux init <dir> [--stack ts\|python\|rust]` | Crée le projet de départ dans le langage demandé (`ts` par défaut) | 0 |
-| `crux check [dir] [--no-mutation] [--json]` | Exécute les huit portes sur l'arbre courant | 0 vert, 1 sinon |
+| `crux check [dir] [--no-mutation] [--json] [--seeds <n>] [--steps <n>]` | Exécute les huit portes sur l'arbre courant | 0 vert, 1 sinon |
 | `crux questions [dir]` | Liste les comportements qu'aucune loi ne couvre | 0 vert, 1 sinon |
-| `crux pr [dir] --base <ref> [--out <dir>] [--lang en\|fr] [--no-mutation] [--json]` | Calcule le verdict de l'arbre de travail par rapport à `<ref>` ; écrit `evidence.json` et `report.html` dans `crux-out/` | 0 sauf blocked |
+| `crux pr [dir] --base <ref> [--out <dir>] [--lang en\|fr] [--no-mutation] [--json] [--full] [--no-cache]` | Calcule le verdict de l'arbre de travail par rapport à `<ref>` ; écrit `evidence.json` et `report.html` dans `crux-out/` | 0 sauf blocked |
 | `crux zone <fichier...>` | Affiche la zone de chaque fichier et ce qu'exige un changement | 0 |
 
 `crux pr` compare l'arbre de travail, fichiers non validés et non suivis compris, à la base commune de `<ref>` et `HEAD`. Dans GitHub Actions, il écrit aussi `verdict=<valeur>` dans les sorties de l'étape.
+
+`crux pr` ne relance rien quand les fichiers modifiés sont tous dans les zones docs, edge ou hors zone : la simulation ne charge pas ces fichiers, le verdict découle donc des zones et du contrôle `contained` (`--full` force l'exécution complète). Le résultat du commit de base est mis en cache dans `CRUX_CACHE` (`~/.cache/crux` par défaut), par commit, configuration et version de l'outil ; `--no-cache` l'ignore. `--seeds` et `--steps` remplacent la taille de simulation de la configuration pour une exécution de `crux check`.
 
 | Le projet est en | La machine doit aussi avoir | Réglage |
 |---|---|---|
@@ -81,14 +83,14 @@ defineCloud({ name, about, ops, fields })          // fields: public | internal 
 defineLaw<S>({ id, statement, when: 'always' | 'settled', check: (world) => true | 'pourquoi non' })
 defineFake<C>({ init, handle: (cloud, effect) => ({ cloud, result?, events? }) })
 defineSim({ app, fakes, scenarios: (world) => Candidate[], settle?: (world) => Candidate[] })
-createRuntime(app, { adapters, store, log?, now?, timeoutMs?, timeouts? })   // production : { dispatch(command), query(command), recover() }
+createRuntime(app, { adapters, store, log?, now?, timeoutMs?, timeouts? })   // production : { dispatch(command), query(command), recover() }; dispatch → { outcome, denied, output?, replies? }
 // Store<S> : { transact(step) } où step(saved | undefined) renvoie { save?, value }, et saved vaut { state, outbox, seq }
 checkStore(sim, (seed) => store, { seeds?, steps?, faultRate? })   // tests : { states, issues: [{ seed, step, where, wrote, read }] }
 ```
 
 | Type | Champs |
 |---|---|
-| `Principal` | `kind` (`user`, `agent`, `webhook`, `system`, `anonymous`), `id`, `tenant?`, `roles?`, `scopes?`, `verified?`, `approved?` |
+| `Principal` | `kind` (`user`, `agent`, `webhook`, `system`, `anonymous`), `id`, `tenant?`, `roles?`, `scopes?`, `verified?`, `approved?`, `onBehalfOf?` |
 | `Ctx` | `who`, `tenant`, `now` (horloge logique), `seq` (compteur de dispatch) |
 | `Effect` | `cloud`, `op`, `input`, `key` (idempotence), `reply?` (action qui reçoit la réponse) |
 | `EffectReply` | `key`, `status` (`ok`, `error`, `timeout`), `result` |
@@ -162,9 +164,10 @@ Les défauts ne sont placés que dans les fonctions des fichiers de la zone pure
 | `reasons` | Phrases en anglais et en français |
 | `files` | Chemin, statut, zone et route de chaque fichier modifié |
 | `gates` | Les portes avec leur détail |
-| `behavior` | `identical`, `different` (avec la première étape divergente) ou `no-base` |
+| `behavior` | `identical`, `different` (avec la première étape divergente), `no-base`, ou `not-run` quand aucun fichier simulé n'a changé |
 | `diffCoverage` | Lignes exécutables modifiées, combien ont été exécutées, et celles qui ne l'ont pas été |
 | `score`, `coverage` | Valeurs pour la tête et la base |
 | `questions`, `newQuestions` | Questions ouvertes avec leur exécution témoin ; empreintes absentes de la base |
 | `policy` | La matrice « qui peut faire quoi » et ses changements |
 | `rulesFrom` | `base`, ou `head` quand la base n'a pas encore de configuration |
+| `simulated`, `baseCached` | La simulation a-t-elle été relancée ; le résultat de la base vient-il du cache |

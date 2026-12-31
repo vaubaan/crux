@@ -14,7 +14,7 @@ pub mod runtime;
 
 pub use kernel::{dispatch, guard, mask, policy_matrix, DispatchResult};
 pub use model::*;
-pub use runtime::{create_runtime, Adapter, Answer, MemoryStore, Runtime, Saved, Store, StoreStep};
+pub use runtime::{create_runtime, Adapter, Answer, MemoryStore, ReplyAnswer, Runtime, Saved, Store, StoreStep};
 pub use serde_json::{json, Map, Value};
 
 /// Exposes a simulation to the verifier. Put `crux::export!(crate::sim::sim);` in `lib.rs`.
