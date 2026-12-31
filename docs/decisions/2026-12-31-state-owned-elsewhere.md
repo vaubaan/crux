@@ -1,19 +1,24 @@
 # State owned elsewhere: outside parts, environment changes, store seeding
 
-Status: proposed, waiting for the operator's validation. No code yet.
+Status: proposed, revised after fwd.timeslots' review, waiting for the operator's validation
+(point 1056). No code yet.
 Origin: fwd.timeslots beta feedback on Crux 0.2.0, items 3 and 4 (step 13 of the plan).
 
 ## The problem
 
 An application migrated one flow at a time keeps, in its state, facts that other flows own and
-that have not been migrated yet. In fwd.timeslots: the members of a pipeline, its drops, its
-latest version. Crux assumes that the kernel owns the whole state, and two things break:
+that have not been migrated yet. In fwd.timeslots, the state is flat (`members`, `version`,
+`versions`, `drops`, `uploads`, `abandoned`, `pending`, `runs`, `accepted`, `journal`,
+`retired`). Today only `members` is owned elsewhere: `state.members[userId] = email`, reloaded
+from `timeslots.members` on each transaction. Crux assumes that the kernel owns the whole
+state, and two things break:
 
 1. **No way for those facts to change in a simulation.** The only way in is an app action. The
-   adopter wrote stand-in actions (`outside.member`, `outside.drop`, `outside.publish`) allowed for
-   a system principal `outside`. They inflate the action list, the policy and the who-may-do-what
-   matrix. Being in the pure zone, they also carry mutants: about 12 survivors per run are noise
-   ("new behaviors no law covers" that nobody will ever cover).
+   adopter wrote stand-in actions allowed for a system principal `outside`. Only
+   `outside.member` is left (`outside.drop` and `outside.publish` are already gone). The
+   stand-in inflates the action list, the policy and the who-may-do-what matrix. Being in the
+   pure zone, it also carries mutants that survive as noise ("new behaviors no law covers" that
+   nobody will ever cover).
 2. **`checkStore` writes the whole state.** The production store rightly refuses to change parts
    owned by other flows. The adopter had to add a test-only seed hook in the store itself.
 
@@ -28,17 +33,16 @@ member list owned elsewhere is a bug that only the production database would rev
 defineApp<State>({
   ...,
   outside: {
-    members: 'Members of the pipeline, owned by the access flow (client key).',
-    drops: 'Drops, owned by the drop flow until it is migrated.',
+    members: 'Members of the pipeline, owned by the access flow until it is migrated.',
   },
 });
 ```
 
 - A map from a **top-level key of the state** to one sentence saying who owns it. Top-level only
-  in this first version: it covers fwd.timeslots, keeps the check exact, and a nested path can
-  come later without breaking this form.
+  in this first version: it covers fwd.timeslots (their state is flat), keeps the check exact, and
+  a nested path can come later without breaking this form.
 - It lives in `AppDef`, so in the spec zone: saying "this app never writes X" is a rule a human
-  approves, like a law.
+  approves, like a law. fwd.timeslots agrees: `outside` in the app, `environment` in the sim.
 - Python: `define_app(..., outside={"members": "..."})`. Rust: `App { ..., outside: vec![("members", "...")] }`.
   In Rust this adds a field to `App`, which breaks every `App { ... }` literal: acceptable before
   1.0, and announced in the release note. The three kernels change together
@@ -50,18 +54,25 @@ action (command, reply, event, settle job) leaves every outside part exactly as 
 same way for the three languages. A mutant that makes an action write an outside part is caught by
 it.
 
-**Production runtime (optional, recommended):** the runtime checks the same thing before saving
-and refuses the step with `CruxError('outside_part_changed')`. A store that projects these parts
-would refuse anyway; this gives a clear error instead of a constraint violation.
+**Production runtime (optional, recommended):** inside one dispatch, the runtime compares the
+state the action received with the state it returned, and refuses the step with
+`CruxError('outside_part_changed')` when an outside part differs. It never compares the saved
+state with the next load: `members` legitimately changes between two transactions, when the
+store reloads it. A store that projects these parts would refuse the write anyway; this gives a
+clear error instead of a constraint violation.
 
 ### 2. The sim declares environment changes (sim zone)
 
 ```ts
+const people = [personas.alice, personas.bob, personas.carol]; // fixed ids, declared once
+
 defineSim({
   app, fakes, scenarios, settle,
   environment: (world) => [
-    { label: 'member joins m3', part: 'members', value: { ...world.state.members, m3: { role: 'editor' } } },
-    { label: 'drop d2 published', part: 'drops', value: publish(world.state.drops, 'd2') },
+    ...people.filter((p) => !(p.id in world.state.members))
+      .map((p) => ({ label: `${p.id} joins`, part: 'members', value: { ...world.state.members, [p.id]: emailOf(p) } })),
+    ...people.filter((p) => p.id in world.state.members)
+      .map((p) => ({ label: `${p.id} leaves`, part: 'members', value: without(world.state.members, p.id) })),
   ],
 });
 ```
@@ -72,6 +83,8 @@ defineSim({
 - **How they are picked.** The engine adds them to the scenario candidates of a random step:
   same pool, same random pick. When `environment` is absent, the pool and the draws are exactly
   what they are today, so existing runs and their digests do not change.
+- **No-op changes are never picked.** Before the pick, the engine drops every candidate whose
+  value equals the current part. A duplicate add is not a step, and is not counted.
 - **Applying one.** The engine replaces that one part: `state = { ...state, [part]: value }`.
   A change may only name a declared outside part; anything else is a `bad_sim` error at load or
   at the first such step.
@@ -79,49 +92,152 @@ defineSim({
   requirement, no faults (nothing is delivered), and no mutants: the sim zone is never mutated.
   Environment changes are random steps only: they do not run while the system settles,
   otherwise it would never become quiet.
-- **In the trace:** `env members: member joins m3`, so a failing run shows when the outside world
+- **In the trace:** `env members: carol leaves`, so a failing run shows when the outside world
   moved.
 - Python: `define_sim(..., environment=lambda world: [...])`. Rust: `Sim { ..., environment: fn(&World<S>) -> Vec<Change> }`
   (same breaking-literal note as `App`).
 
-### 3. `checkStore` seeds the outside parts
+### 3. `checkStore` prepares the database before each write
+
+The first version proposed `seedOutside(seed, changedParts)`. fwd.timeslots showed that it cannot
+replace their hook: they also write staging rows that are not in the state at all
+(`drop_manifests`, `version_programs`, `run_results`). It is now one general hook:
 
 ```ts
 await checkStore(sim, (seed) => storeFor(seed), {
-  seedOutside: async (seed, parts) => {
-    // Write what the other flows own, as they would: rows in their own tables.
-    if (parts.members) await insertMembers(seed, parts.members);
+  prepare: async ({ seed, step, state, outside }) => {
+    // outside: the outside parts that changed since the previous state, with their values
+    // (all of them for the first state). state: the whole state about to be written.
+    if (outside.members) await writeMembers(seed, outside.members);
+    await writeStagingRows(seed, state); // drop_manifests, version_programs, run_results
   },
 });
 ```
 
-- Before writing a state, `checkStore` compares its outside parts with the previous state of
-  the same run. It calls `seedOutside(seed, changed)` with only the parts that changed (all of
-  them for the first state). Then it writes the state through `store.transact` and reads it
-  back as today.
-- The comparison still covers the **whole** state, outside parts included. The store projects
-  them from the other flows' tables, and reading them back wrong is exactly the kind of bug
-  this check exists to find.
-- Without `seedOutside`, an app with outside parts makes `checkStore` report one issue per run
-  ("outside parts need seedOutside"), instead of failing later with a confusing difference.
+- `checkStore` awaits `prepare` before each write, then writes the state through
+  `store.transact` and reads it back as today. The comparison still covers the **whole** state,
+  outside parts included: the store projects them from the other flows' tables, and reading them
+  back wrong is exactly the kind of bug this check exists to find.
+- **Outside the store's transaction.** `prepare` runs before `transact`, so its writes are
+  committed when the store loads. For one test writer that is the same as seeding inside the
+  transaction, before the load. Crux cannot open the adopter's SQL transaction: `Store.transact`
+  is a production interface and its `step` is synchronous. If a fixture really must share the
+  transaction, the test's `makeStore` can wrap the real store and apply, inside its own
+  transaction, what `prepare` queued. The docs will show both.
+- Without `prepare`, an app with outside parts makes `checkStore` report one issue per run
+  ("outside parts need prepare"), instead of failing later with a confusing difference.
 - **Ids that are global keys.** Unchanged contract: `makeStore(seed)` must give an empty store.
-  The docs will say how: truncate the tables per run, or one schema per seed. `seedOutside`
+  The docs will say how: truncate the tables per run, or one schema per seed. `prepare`
   receives the seed for the same reason.
 
-## What happens to fwd.timeslots' stand-ins
+## What happens to fwd.timeslots' stand-in
 
 | Today | With this |
 |---|---|
-| `outside.member`, `outside.drop`, `outside.publish` actions in the pure zone | Deleted. Each becomes an `environment` candidate in `src/sim.ts` |
-| A system principal `outside` and its policy entries | Deleted |
-| About 12 surviving mutants in the stand-ins | Gone, since the sim zone is not mutated |
-| A test-only seed hook in the production store | Replaced by `seedOutside` in the test |
+| The `outside.member` action in the pure zone | Deleted. It becomes `environment` candidates in the sim, chosen among the declared personas |
+| The system principal `outside` and its policy entries | Deleted |
+| The surviving mutants of the stand-in | Gone, since the sim zone is not mutated |
+| A test-only seed hook in the production store | Replaced by `prepare` in the test |
 | Nothing stops an action from writing members | `crux/outside-untouched` catches it in simulation, and the runtime refuses it in production |
 
-Moving to this edits the simulation and removes actions, so `crux pr` sends it to a human (the
-policy matrix changes). Removing the stand-ins also removes their surviving mutants, so the score
-should rise. Coverage can still drop, since the stand-ins' own statements were always run. With
-an edited simulation and no action added, the rule of step 11 then blocks. See question 4.
+## The review by fwd.timeslots, and what we recommend
+
+### (c) One PR, without penalizing removed code
+
+fwd.timeslots wants to make the move in one PR. With the step 11 rule, it would be blocked:
+the simulation is edited, no action is added, and the coverage ratio drops, because the deleted
+stand-in was code that always ran.
+
+**Recommendation: judge the coverage ratchet on what exists on both sides.** `crux pr` already
+computes `coverage.lost`: statements that ran on the base, still exist on the head, and no longer
+run. Deleted statements are not in it. The rule becomes:
+
+- coverage weakens when `lost` is not empty, or when changed lines did not run (`diffCoverage`),
+  and no longer when the ratio drops;
+- the score weakens when a mutant whose fingerprint exists on both sides was caught on the base
+  and is not caught on the head (a new question on code that was there), and no longer when the
+  ratio drops because caught mutants were deleted along with their code.
+
+This keeps what the step 11 rule protects: a sim edit that stops exercising code still in place
+still blocks. Deleting code alone never blocks. Their PR is then routed by the zones: the matrix
+changes (actions and policy branches removed) and `outside` is a spec change, so it goes to a
+**human**. Their alternative, "always human when a PR deletes actions", is already what the
+matrix rule gives once the block is gone. The ratio stays in the evidence, for information.
+
+This also changes `crux pr` for every adopter, not just this case. It could ship with step 13 or
+as its own step.
+
+### (d)1 Staging rows
+
+Answered in section 3: one `prepare` hook with the whole state and the changed outside parts,
+in place of `seedOutside`. One open point for them: why must the seed run inside the store's
+transaction? If it is only about the load seeing the rows, `prepare` before `transact` is
+enough. If not, the wrapper pattern covers it.
+
+### (d)2 Removing a member breaks laws written for a world where members never leave
+
+`runs-are-permanent` and `uploader-is-known` check that an author is a member *now*. Once members
+can leave, those laws are false about the world, not about the code. **Recommendation: no
+exemption in Crux.** In a single PR the problem does not arise:
+
+- the base runs the base's code and simulation: no environment, the old laws hold;
+- the head runs the head's laws, rewritten in the same PR, with the head's simulation.
+
+The old laws never meet an environment removal. The rewrite does not even need `history`: an
+`always` law runs after every step, so "the uploader is a member" can be checked at the step
+that records the upload (`last.action === 'upload'` and the author is in `state.members` at that
+moment). Later removals do not matter. If they would rather split the move, the first PR can
+generate only additions, and the second adds removals together with the rewritten laws.
+Exempting environment steps from laws would hide exactly the bugs this feature exists to find
+(an action that trusts a membership that is gone).
+
+### (d)3 An app that will one day write `members` itself: an explicit choice
+
+Their access design (their point P1046): each pipeline keeps its own copy of members, and a
+reply action `access.sync` writes `state.members`. That breaks `crux/outside-untouched`. Two
+ways out:
+
+**Option A: outside parts declare their writers.**
+`outside: { members: { about: '...', writers: ['access.sync'] } }`.
+
+- `crux/outside-untouched` and the runtime refusal let the listed actions write the part.
+- Crux checks in the policy matrix that no persona can call a writer directly: a writer is only
+  reachable as a reply. Otherwise the PR is blocked.
+- `checkStore` becomes ambiguous for that part: it is written by the app and by the environment.
+  `prepare` must seed what the other flow owns, while the store also saves what the app wrote.
+  The store test has to know, field by field, who wrote what.
+- `environment` and `access.sync` change the same part. A law can no longer tell, from the
+  state alone, who changed it: only `history` can.
+- One more concept to learn, and to keep the same in three languages.
+
+**Option B: `outside` is transitional.** It describes only parts that the app never writes.
+
+- When access migrates and the pipeline keeps its own copy, `members` leaves `outside` and
+  becomes a part the app owns. Changes from the access flow arrive the way Crux already models
+  the outside world: an effect or an event from a fake (an `access` cloud), handled by the reply
+  action `access.sync`.
+- That migration PR removes the `outside` entry (spec zone), removes the environment candidates
+  and adds the fake (sim zone), and adds `access.sync` (pure zone, mutated like any action). It
+  goes to a human, which is right: the ownership of a part changes.
+- `crux/outside-untouched`, the runtime refusal and `prepare` stay exact, with no exception.
+- The cost: when the move happens, the adopter rewrites the sim for that part (environment →
+  fake events) in one PR.
+
+**Recommendation: B.** A part with two owners is precisely what the step-by-step migration
+removes. A writes it into the kernel for good, and blurs the three checks that make `outside`
+worth having. The documentation will say that `outside` is a migration tool, and that a part
+leaves it the day the app owns a copy.
+
+### (d)4 Valid generated values
+
+- **Values come from the sim, not from Crux.** The engine draws among the candidates the sim
+  returns; it never generates a value. With fixed persona ids (UUIDs if their store wants UUIDs),
+  adds are chosen among declared personas that are not members, removals among those that are
+  (section 2).
+- **A duplicate add is not a step:** candidates equal to the current part are dropped before the
+  pick (section 2).
+- The docs will show this pattern. A change whose value the store refuses then shows up in
+  `checkStore` as an issue at that step, with the seed.
 
 ## Relation to World.prev and World.history
 
@@ -129,8 +245,8 @@ an edited simulation and no action added, the rule of step 11 then blocks. See q
   in `world.history` as `{ action: 'env:<label>', who: { kind: 'system', id: 'crux:environment' }, input: { part }, outcome: 'changed', denied: false, changed: true }`.
   Laws can tell it apart by `who.id`.
 - "Never changes" laws keep working: they compare `prev` and `state`. When the outside world may
-  change the fact they talk about, they skip steps whose `last.who.id` is `crux:environment`, or
-  better, talk only about parts the app owns.
+  change the fact they talk about, they check it at the step that matters (see (d)2), or talk
+  only about parts the app owns.
 - Cross-flow laws become possible inside one key. Example: "a member removed by the access flow
   can no longer act on the pipeline". `history` shows the environment step that removed the
   member, and later actions by that member must be denied.
@@ -141,20 +257,18 @@ an edited simulation and no action added, the rule of step 11 then blocks. See q
 - **Laws across two keys** (two stores). The key stays the consistency boundary. Several apps in
   one config is step 16 of the plan.
 - **Nested paths** in `outside` (`drops.*.latestVersion`). Possible later, as an extension of the
-  same map.
+  same map. fwd.timeslots does not need them: its state is flat.
 - **Weights** for environment candidates against scenarios. Today a sim can repeat a candidate to
   make it likelier. A weight field can come if adopters need it.
 
 ## Questions for the operator
 
-1. Should the outside parts live in `AppDef`, as proposed (spec zone, human approval), or in
-   `SimDef`? The trade-off: `AppDef` makes the "never written" rule approved and enforceable in
-   production. `SimDef` avoids touching the Rust `App` literal.
-2. Should the production runtime refuse a step that writes an outside part, as recommended, or
-   is the simulation law enough?
+1. `outside` in `AppDef` (spec zone, approved, enforceable in production) or in `SimDef`?
+   fwd.timeslots prefers `AppDef`, as proposed.
+2. Should the production runtime refuse a step that writes an outside part (before/after one
+   action, never saved state against the next load), or is the simulation law enough?
 3. Breaking the Rust `App` and `Sim` literals before 1.0: acceptable, or should Rust get a
    constructor with defaults first?
-4. The step 11 rule sends a drop with an edited simulation to a human only when actions are
-   added. Should replacing actions by environment changes (actions removed, `environment`
-   added) count the same way? Or should the adopter move in two PRs, the environment first and
-   the removal second?
+4. (c) Judge the coverage and score ratchets on what exists on both sides, as recommended: with
+   step 13, or as its own step? It changes `crux pr` for every adopter.
+5. (d)3 Option A (writers) or B (transitional, recommended)?
