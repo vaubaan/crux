@@ -1,0 +1,14 @@
+{
+  "name": "ticket-box",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "crux check",
+    "questions": "crux questions",
+    "pr": "crux pr --base origin/main"
+  },
+  "devDependencies": {
+    "@vaubaan/crux": "^0.1.0",
+    "typescript": "^5.7.3"
+  }
+}

@@ -1,119 +1,21 @@
 {
   "name": "@vaubaan/crux",
-  "version": "3.0.0",
+  "version": "4.0.0-alpha.0",
   "type": "module",
   "license": "MIT",
-  "description": "Crux v3.0 — Review the crux. Prove the rest. Polyglot Post-AI Multi-Cloud Software Architecture & Verification Kit (TS / Python / Rust): Flat Composition Root Micro-Kernel (createCruxApp), 6-folder Normal Form, AST/Lexical Boundary Linter (ARCH-000..012), Anti-Reward-Hacking & Anti-Bypass PR Contract Gate, Chaos DST, Auto-Derived Canonical Fingerprints, Cross-Commit Git Behavioral Diff, Turnkey Crux Review Board & Adversarial Pack.",
-  "homepage": "https://github.com/vaubaan/crux#readme",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/vaubaan/crux.git"
-  },
-  "bugs": {
-    "url": "https://github.com/vaubaan/crux/issues"
-  },
-  "publishConfig": {
-    "access": "public"
-  },
-  "keywords": [
-    "crux",
-    "architecture",
-    "post-ai",
-    "hexagonal",
-    "deterministic-simulation",
-    "dst",
-    "mcp",
-    "typescript",
-    "python",
-    "rust",
-    "vaubaan"
-  ],
-  "files": [
-    "dist/src",
-    "python",
-    "!python/**/__pycache__",
-    "!python/**/*.pyc",
-    "rust/crux_rs/src",
-    "rust/crux_rs/Cargo.toml",
-    "examples",
-    "!examples/**/target",
-    "!examples/**/__pycache__",
-    "!examples/**/*.pyc",
-    "docs",
-    "skills",
-    "README.md",
-    "README.fr.md",
-    "WORKFLOW.md",
-    "MIGRATION.md",
-    "ARTICLE.md",
-    "AGENTS.md",
-    "LICENSE"
-  ],
-  "bin": {
-    "crux": "./dist/src/cli.js",
-    "cx": "./dist/src/cli.js"
-  },
+  "description": "Crux v2 — measured trust for AI-written code: sandboxed simulation, constraint score (mutation testing of your laws), differential replay and diff-derived review routing.",
+  "engines": { "node": ">=22.15" },
+  "bin": { "crux": "./dist/src/cli.js" },
   "exports": {
-    ".": {
-      "types": "./dist/src/index.d.ts",
-      "import": "./dist/src/index.js"
-    },
-    "./core": {
-      "types": "./dist/src/core/types.d.ts",
-      "import": "./dist/src/core/types.js"
-    },
-    "./runtime": {
-      "types": "./dist/src/core/runtime.d.ts",
-      "import": "./dist/src/core/runtime.js"
-    },
-    "./board": {
-      "types": "./dist/src/tools/board-generator.d.ts",
-      "import": "./dist/src/tools/board-generator.js"
-    },
-    "./ci": {
-      "types": "./dist/src/tools/ci-runner.d.ts",
-      "import": "./dist/src/tools/ci-runner.js"
-    },
-    "./dst": {
-      "types": "./dist/src/tools/dst-engine.d.ts",
-      "import": "./dist/src/tools/dst-engine.js"
-    },
-    "./git-diff": {
-      "types": "./dist/src/tools/git-diff-runner.d.ts",
-      "import": "./dist/src/tools/git-diff-runner.js"
-    },
-    "./adversarial": {
-      "types": "./dist/src/tools/adversarial.d.ts",
-      "import": "./dist/src/tools/adversarial.js"
-    },
-    "./lint": {
-      "types": "./dist/src/tools/lint.d.ts",
-      "import": "./dist/src/tools/lint.js"
-    },
-    "./pr-contract": {
-      "types": "./dist/src/tools/pr-contract.d.ts",
-      "import": "./dist/src/tools/pr-contract.js"
-    }
+    ".": { "types": "./dist/src/index.d.ts", "import": "./dist/src/index.js" }
   },
+  "files": ["dist/src", "examples", "docs", "README.md", "README.fr.md"],
   "scripts": {
-    "build": "tsc -p tsconfig.json && cargo build --manifest-path rust/crux_rs/Cargo.toml",
-    "crux": "node ./dist/src/cli.js",
-    "cx": "node ./dist/src/cli.js",
-    "lint:arch": "node ./dist/src/cli.js lint examples/ts && node ./dist/src/cli.js lint examples/python && node ./dist/src/cli.js lint examples/rust",
-    "verify": "node ./dist/src/cli.js verify --lang all --seeds 150",
-    "diff:demo": "node ./dist/src/cli.js diff --lang all --mode refactor",
-    "elicit:demo": "node ./dist/src/cli.js elicit --lang all",
-    "board:demo": "node ./dist/src/cli.js board --out ./dist/crux-board-demo.html",
-    "metrics": "node ./dist/src/cli.js metrics",
-    "test:ts": "tsc -p tsconfig.json && node --test dist/tests/*.test.js",
-    "test:py": "python3 -m unittest discover -s examples/python/tests -v",
-    "test:rs": "cargo test --manifest-path examples/rust/Cargo.toml",
-    "test": "npm run build && node --test dist/tests/*.test.js && npm run test:py && npm run test:rs"
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && tsc -p examples/ticket-box/tsconfig.json --noEmit && node --test dist/tests/*.test.js",
+    "check:example": "node dist/src/cli.js check examples/ticket-box",
+    "docs:figures": "node docs/figures.mjs"
   },
-  "dependencies": {
-    "typescript": "^5.7.3"
-  },
-  "devDependencies": {
-    "@types/node": "^22.10.0"
-  }
+  "dependencies": { "typescript": "^5.7.3" },
+  "devDependencies": { "@types/node": "^22.10.0" }
 }

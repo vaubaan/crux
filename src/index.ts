@@ -1,11 +1,8 @@
+/** Public API of Crux v2. */
 export * from './core/types.js';
-export * from './core/runtime.js';
-export * from './tools/ast-linter.js';
-export * from './tools/polyglot-linter.js';
-export * from './tools/pr-contract.js';
-export * from './tools/dst-engine.js';
-export * from './tools/git-diff-runner.js';
-export * from './tools/adversarial.js';
-export * from './tools/board-generator.js';
-export * from './tools/ci-runner.js';
-export * from './tools/bootstrap.js';
+export { canonical, dispatch, guard, mask, policyMatrix, MASKED } from './core/kernel.js';
+export type { DispatchResult, PolicyMatrix } from './core/kernel.js';
+export { createRuntime, memoryStore } from './core/runtime.js';
+export type { Adapter, Runtime, RuntimeOptions, Store } from './core/runtime.js';
+export { defineFake, defineSim, runSim, seededRng, BUILTIN_LAWS } from './sim/engine.js';
+export type { Candidate, Failure, FakeDef, SimDef, SimEvent, SimOptions, SimResult } from './sim/engine.js';

@@ -1,0 +1,327 @@
+/**
+ * `crux pr`: decides who must look at a change, from evidence rather than from a label.
+ *
+ *   1. list the changed files (renames disabled) and put each one in its zone
+ *   2. read the rules from the BASE commit, so a change cannot loosen its own rules
+ *   3. run base and head in separate sandboxes with the same seeds
+ *   4. compare: behavior (differential replay), diff coverage, constraint score, policy matrix
+ *   5. route: auto / review / human / blocked
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { evaluate, type CheckResult, type Gate } from './check.js';
+import type { MutantReport, RunnerReport } from './protocol.js';
+import { runSandbox } from './sandbox.js';
+import { classify, loadConfig, normalize, parseConfig, strictest, ZONE_ROUTE, type CruxConfig, type Route, type Zone } from './zones.js';
+
+export type Verdict = Route | 'blocked';
+
+export interface Reason {
+  readonly en: string;
+  readonly fr: string;
+}
+
+export interface ChangedFile {
+  readonly path: string;
+  readonly status: 'added' | 'modified' | 'deleted';
+  readonly zone: Zone;
+  readonly route: Route;
+}
+
+export interface Evidence {
+  readonly schema: 'crux-evidence/1';
+  readonly project: string;
+  readonly base: { ref: string; commit: string };
+  /** Where the rules came from. `head` only when the base has no crux.config.json yet. */
+  readonly rulesFrom: 'base' | 'head';
+  readonly verdict: Verdict;
+  /** Strictest route required by the zones of the changed files alone. */
+  readonly floor: Route;
+  readonly reasons: Reason[];
+  readonly files: ChangedFile[];
+  readonly gates: Gate[];
+  readonly behavior: {
+    status: 'identical' | 'different' | 'no-base';
+    /** First step where base and head disagree. */
+    firstDifference?: { seed: number; step: number; base: string; head: string };
+  };
+  readonly diffCoverage: { lines: number; covered: number; uncovered: { file: string; line: number }[] };
+  readonly score: { head: number | null; base: number | null };
+  readonly coverage: { head: number | null; base: number | null };
+  /** Behavior changes no law noticed. Each one is a question for a human. */
+  readonly questions: MutantReport[];
+  /** Questions that did not exist on the base. */
+  readonly newQuestions: string[];
+  readonly policy: { matrix: RunnerReport['matrix']; changes: { action: string; persona: string; base: string; head: string }[] };
+  readonly app: RunnerReport['app'];
+  readonly ms: number;
+}
+
+function git(cwd: string, args: string[], allowFailure = false): string {
+  const res = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  if (res.status !== 0) {
+    if (allowFailure) return '';
+    throw new Error(`git ${args.join(' ')} failed: ${(res.stderr || res.stdout).trim()}`);
+  }
+  return res.stdout;
+}
+
+function listChanges(projectDir: string, base: string): { path: string; status: ChangedFile['status'] }[] {
+  const out = new Map<string, ChangedFile['status']>();
+  const names = git(projectDir, ['diff', '--no-renames', '--name-status', '--relative', base, '--', '.']);
+  for (const line of names.split('\n')) {
+    const [code, file] = line.split('\t');
+    if (!code || !file) continue;
+    out.set(normalize(file), code.startsWith('A') ? 'added' : code.startsWith('D') ? 'deleted' : 'modified');
+  }
+  for (const file of git(projectDir, ['ls-files', '--others', '--exclude-standard']).split('\n')) {
+    if (file) out.set(normalize(file), 'added');
+  }
+  return [...out]
+    .filter(([file]) => !file.startsWith('crux-out/'))
+    .map(([file, status]) => ({ path: file, status }))
+    .sort((a, b) => a.path.localeCompare(b.path));
+}
+
+/** Line numbers (in the head version) touched by the change. */
+function changedLines(projectDir: string, base: string, file: string, status: ChangedFile['status']): number[] {
+  const abs = path.join(projectDir, file);
+  if (status === 'deleted' || !fs.existsSync(abs)) return [];
+  const diff = git(projectDir, ['diff', '--no-renames', '-U0', '--relative', base, '--', file], true);
+  if (!diff.trim()) {
+    return fs.readFileSync(abs, 'utf8').split('\n').map((_line, i) => i + 1);
+  }
+  const lines: number[] = [];
+  for (const match of diff.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)) {
+    const start = Number(match[1]);
+    const count = match[2] === undefined ? 1 : Number(match[2]);
+    for (let i = 0; i < count; i++) lines.push(start + i);
+  }
+  return lines;
+}
+
+function extractBase(gitRoot: string, commit: string, prefix: string): { dir: string; cleanup: () => void } {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crux-base-'));
+  const tar = path.join(tmp, 'base.tar');
+  const repo = path.join(tmp, 'repo');
+  fs.mkdirSync(repo);
+  const args = ['archive', '--format=tar', '-o', tar, commit];
+  if (prefix) args.push(prefix);
+  git(gitRoot, args);
+  const untar = spawnSync('tar', ['-xf', tar, '-C', repo], { encoding: 'utf8' });
+  if (untar.status !== 0) throw new Error(`tar failed: ${untar.stderr}`);
+  return { dir: path.join(repo, prefix), cleanup: () => fs.rmSync(tmp, { recursive: true, force: true }) };
+}
+
+function compareBehavior(base: RunnerReport, head: RunnerReport): Evidence['behavior'] {
+  const a = base.sim!;
+  const b = head.sim!;
+  for (let seed = 1; seed <= Math.max(a.seeds, b.seeds); seed++) {
+    if (a.digests[seed] === b.digests[seed] && a.digests[seed] !== undefined) continue;
+    const ta = a.traces[seed];
+    const tb = b.traces[seed];
+    let step = 0;
+    while (ta && tb && step < ta.digests.length && ta.digests[step] === tb.digests[step]) step++;
+    return {
+      status: 'different',
+      firstDifference: { seed, step: step + 1, base: ta?.steps[step] ?? '(run ended)', head: tb?.steps[step] ?? '(run ended)' },
+    };
+  }
+  return { status: 'identical' };
+}
+
+function uncoveredLines(report: RunnerReport, file: string, lines: number[]): { executable: number; uncovered: number[] } {
+  const statements = report.coverage?.files[file] ?? [];
+  let executable = 0;
+  const uncovered: number[] = [];
+  for (const line of lines) {
+    let best: [number, number, number] | undefined;
+    for (const statement of statements) {
+      if (line < statement[0] || line > statement[1]) continue;
+      if (!best || statement[1] - statement[0] < best[1] - best[0]) best = statement;
+    }
+    if (!best) continue;
+    executable++;
+    if (!best[2]) uncovered.push(line);
+  }
+  return { executable, uncovered };
+}
+
+const pct = (value: number | null): string => (value === null ? 'n/a' : `${Math.round(value * 100)}%`);
+
+export function runPr(opts: { projectDir: string; base: string; mutation?: boolean }): Evidence {
+  const started = Date.now();
+  const projectDir = fs.realpathSync(opts.projectDir);
+  const gitRoot = fs.realpathSync(git(projectDir, ['rev-parse', '--show-toplevel']).trim());
+  const prefix = normalize(path.relative(gitRoot, projectDir));
+  const mergeBase = git(projectDir, ['merge-base', opts.base, 'HEAD'], true).trim() || git(projectDir, ['rev-parse', opts.base]).trim();
+  const mutation = opts.mutation !== false;
+
+  // Rules come from the base commit: a change cannot reclassify its own files.
+  const baseConfigText = git(gitRoot, ['show', `${mergeBase}:${prefix ? `${prefix}/` : ''}crux.config.json`], true);
+  const rulesFrom: Evidence['rulesFrom'] = baseConfigText ? 'base' : 'head';
+  const config: CruxConfig = baseConfigText ? parseConfig(baseConfigText) : loadConfig(projectDir);
+
+  const files: ChangedFile[] = listChanges(projectDir, mergeBase).map((change) => {
+    const zone = classify(config, change.path);
+    return { ...change, zone, route: ZONE_ROUTE[zone] };
+  });
+  const floor = strictest(files.map((file) => file.route));
+
+  const head: CheckResult = evaluate(runSandbox({ root: projectDir, config, mutation }), config, mutation);
+  let base: CheckResult | undefined;
+  if (rulesFrom === 'base') {
+    const extracted = extractBase(gitRoot, mergeBase, prefix);
+    try {
+      if (fs.existsSync(path.join(extracted.dir, config.sim))) {
+        const report = runSandbox({ root: extracted.dir, config, mutation });
+        if (report.ok) base = evaluate(report, config, mutation);
+      }
+    } finally {
+      extracted.cleanup();
+    }
+  }
+
+  const reasons: Reason[] = [];
+  let blocked = false;
+  for (const gate of head.gates) {
+    if (gate.ok) continue;
+    blocked = true;
+    reasons.push({ en: `Gate "${gate.id}" failed: ${gate.detail}`, fr: `La porte « ${gate.id} » échoue : ${gate.detail}` });
+  }
+
+  // Ratchets: a change may not quietly make the evidence weaker than it was.
+  // Weakening it by editing the simulation is blocked; otherwise a human decides.
+  const touchesSim = files.some((file) => file.zone === 'sim');
+  let weaker = false;
+  if (base && head.score !== null && base.score !== null && head.score < base.score - 1e-9) {
+    weaker = true;
+    reasons.push({
+      en: `The constraint score dropped from ${pct(base.score)} to ${pct(head.score)}: laws catch less than before.`,
+      fr: `Le score de contrainte baisse de ${pct(base.score)} à ${pct(head.score)} : les lois détectent moins qu'avant.`,
+    });
+  }
+  if (base && head.coverage !== null && base.coverage !== null && head.coverage < base.coverage - 0.005) {
+    weaker = true;
+    reasons.push({
+      en: `Simulation coverage dropped from ${pct(base.coverage)} to ${pct(head.coverage)}.`,
+      fr: `La couverture de simulation baisse de ${pct(base.coverage)} à ${pct(head.coverage)}.`,
+    });
+  }
+  if (weaker && touchesSim) {
+    blocked = true;
+    reasons.push({
+      en: 'The simulation itself was edited in the same change: weakening the evidence this way is not allowed.',
+      fr: "La simulation elle-même est modifiée dans le même changement : affaiblir les preuves de cette façon n'est pas permis.",
+    });
+  }
+
+  const behavior: Evidence['behavior'] = base && head.report.ok && head.report.sim ? compareBehavior(base.report, head.report) : { status: 'no-base' };
+
+  let lines = 0;
+  const uncovered: { file: string; line: number }[] = [];
+  if (head.report.ok) {
+    for (const file of files) {
+      if (file.zone !== 'pure' || file.status === 'deleted') continue;
+      const result = uncoveredLines(head.report, file.path, changedLines(projectDir, mergeBase, file.path, file.status));
+      lines += result.executable;
+      for (const line of result.uncovered) uncovered.push({ file: file.path, line });
+    }
+  }
+
+  const questions = (head.report.mutation?.mutants ?? []).filter((mutant) => mutant.status === 'survived');
+  const known = new Set((base?.report.mutation?.mutants ?? []).filter((m) => m.status === 'survived' || m.status === 'accepted').map((m) => m.fingerprint));
+  const newQuestions = base ? questions.filter((q) => !known.has(q.fingerprint)).map((q) => q.fingerprint) : [];
+
+  const changes: Evidence['policy']['changes'] = [];
+  const headMatrix = head.report.matrix;
+  const baseMatrix = base?.report.matrix;
+  if (headMatrix && baseMatrix) {
+    for (const action of new Set([...headMatrix.actions, ...baseMatrix.actions])) {
+      for (const persona of new Set([...headMatrix.personas, ...baseMatrix.personas])) {
+        const before = baseMatrix.cells[action]?.[persona] ?? '(absent)';
+        const after = headMatrix.cells[action]?.[persona] ?? '(absent)';
+        if (before !== after) changes.push({ action, persona, base: before, head: after });
+      }
+    }
+  }
+
+  // Routing: start from the zones, then let the evidence raise the bar. It never lowers it.
+  let route: Route = floor;
+  const count = (zone: Zone): number => files.filter((file) => file.zone === zone).length;
+  const say = (n: number, en: string, fr: string): void => {
+    if (n > 0) reasons.push({ en: `${n} ${en}`, fr: `${n} ${fr}` });
+  };
+  say(count('control'), 'changed file(s) control the pipeline or the agents (control zone): a human decides.', 'fichier(s) modifié(s) pilotent la CI ou les agents (zone control) : un humain décide.');
+  say(count('spec'), 'changed file(s) define laws, permissions, contracts or wiring (spec zone): a human decides.', 'fichier(s) modifié(s) définissent lois, permissions, contrats ou câblage (zone spec) : un humain décide.');
+  say(count('unknown'), 'changed file(s) belong to no zone: a human decides, or classify them in crux.config.json.', "fichier(s) modifié(s) n'appartiennent à aucune zone : un humain décide, ou classez-les dans crux.config.json.");
+  say(count('edge'), 'changed file(s) talk to the outside world (edge zone): the simulation does not see them, so they are reviewed.', 'fichier(s) modifié(s) parlent au monde extérieur (zone edge) : la simulation ne les voit pas, ils sont donc relus.');
+  say(count('sim'), 'changed file(s) shape the simulation itself (sim zone): reviewed, and the score may not drop.', 'fichier(s) modifié(s) façonnent la simulation elle-même (zone sim) : relus, et le score ne peut pas baisser.');
+  if (weaker && !touchesSim) {
+    route = 'human';
+    reasons.push({
+      en: 'A human decides whether to add a law or to accept the weaker evidence.',
+      fr: "Un humain décide s'il faut ajouter une loi ou accepter des preuves plus faibles.",
+    });
+  }
+  if (rulesFrom === 'head') {
+    route = 'human';
+    reasons.push({ en: 'The base has no crux.config.json yet: the rules themselves are new, a human approves them.', fr: "La base n'a pas encore de crux.config.json : les règles elles-mêmes sont nouvelles, un humain les approuve." });
+  }
+  if (changes.length > 0) {
+    route = 'human';
+    reasons.push({ en: `Who-may-do-what changed in ${changes.length} place(s).`, fr: `La matrice des permissions change à ${changes.length} endroit(s).` });
+  }
+  if (route === 'auto' && count('pure') > 0) {
+    if (behavior.status === 'no-base') {
+      route = 'review';
+      reasons.push({ en: 'No simulation on the base to compare with.', fr: 'Aucune simulation sur la base à laquelle se comparer.' });
+    } else if (behavior.status === 'different') {
+      route = 'review';
+      const d = behavior.firstDifference!;
+      reasons.push({
+        en: `Behavior changed (seed ${d.seed}, step ${d.step}): "${d.base}" became "${d.head}".`,
+        fr: `Le comportement change (graine ${d.seed}, étape ${d.step}) : « ${d.base} » devient « ${d.head} ».`,
+      });
+    } else if (uncovered.length > 0) {
+      route = 'review';
+      reasons.push({
+        en: `${uncovered.length} changed line(s) never ran in the simulation (first: ${uncovered[0]!.file}:${uncovered[0]!.line}), so "identical behavior" says nothing about them.`,
+        fr: `${uncovered.length} ligne(s) modifiée(s) n'ont jamais été exécutées en simulation (première : ${uncovered[0]!.file}:${uncovered[0]!.line}) : « comportement identique » ne dit rien sur elles.`,
+      });
+    } else {
+      reasons.push({
+        en: `Behavior is identical to the base on ${head.report.sim!.seeds} runs and every changed line ran.`,
+        fr: `Comportement identique à la base sur ${head.report.sim!.seeds} exécutions, et chaque ligne modifiée a été exécutée.`,
+      });
+    }
+  }
+  if (newQuestions.length > 0 && route === 'auto') route = 'review';
+  if (newQuestions.length > 0) {
+    reasons.push({ en: `${newQuestions.length} new behavior(s) no law covers.`, fr: `${newQuestions.length} nouveau(x) comportement(s) qu'aucune loi ne couvre.` });
+  }
+  if (files.length === 0) reasons.push({ en: 'No file changed.', fr: 'Aucun fichier modifié.' });
+
+  return {
+    schema: 'crux-evidence/1',
+    project: head.report.app?.name ?? path.basename(projectDir),
+    base: { ref: opts.base, commit: mergeBase.slice(0, 12) },
+    rulesFrom,
+    verdict: blocked ? 'blocked' : route,
+    floor,
+    reasons,
+    files,
+    gates: head.gates,
+    behavior,
+    diffCoverage: { lines, covered: lines - uncovered.length, uncovered },
+    score: { head: head.score, base: base?.score ?? null },
+    coverage: { head: head.coverage, base: base?.coverage ?? null },
+    questions,
+    newQuestions,
+    policy: { matrix: headMatrix, changes },
+    app: head.report.app,
+    ms: Date.now() - started,
+  };
+}

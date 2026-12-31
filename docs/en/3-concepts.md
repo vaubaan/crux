@@ -1,0 +1,110 @@
+# 3 · Concepts
+
+[Home](../../README.md) · [1 Tour](./1-start.md) · [2 Adopt](./2-adopt.md) · **3 Concepts** · [4 Reference](./4-reference.md) · [5 Trust](./5-trust.md) · [Français](../fr/3-concepts.md)
+
+Six ideas, each on one screen. Open the drawers when you want the detail.
+
+## Zones
+
+Every file is in exactly one zone, and the zone says what a change to it needs.
+
+![Zones](../assets/en/01-zones.svg)
+
+<details>
+<summary>Details</summary>
+
+- Zones are lists of globs in `crux.config.json`. They are tested in a fixed order — control, spec, sim, edge, pure, docs — and the first match wins.
+- A file that matches nothing is `unknown` and needs a human. New kinds of files are therefore never trusted by accident.
+- Hidden files and folders are control files by default. That covers CI configuration and agent instructions such as `.claude/`.
+- When judging a change, the zone map comes from the base commit.
+
+</details>
+
+## The kernel
+
+An application is a set of actions. Every action goes through the same four stages, in simulation and in production:
+
+| Stage | What happens |
+|---|---|
+| guard | Built-in denials (anonymous, another tenant, unverified webhook), then your policy |
+| run | The action receives a private copy of the state and returns the new state, an outcome and effects |
+| vet | Every effect must name a declared cloud, operation and fields |
+| mask | Logs are masked by field sensitivity before they leave |
+
+<details>
+<summary>Details</summary>
+
+- **State is plain JSON.** No `Map`, `Date` or class instance. This makes it comparable, serializable, and the same thing in every environment.
+- **Effects are data.** An action does not call a provider. It returns `{ cloud, op, input, key, reply }`. The simulation hands it to a fake; production hands it to an adapter. The answer returns later as another action, named by `reply`.
+- **Masking is deep and closed by default.** A value is shown only if its nearest classified key is `public` or `internal`. Unclassified keys are masked. Sensitive values from the current input are also scrubbed from free text.
+- **Built-in denials cannot be loosened by a policy.** An action is reachable across tenants or anonymously only if the app lists it under `open`, which is a spec file.
+
+</details>
+
+## The simulation
+
+![One simulated step](../assets/en/04-simulation.svg)
+
+<details>
+<summary>Details</summary>
+
+- A run is a seed, a number of steps, and a fault rate. At each step the engine either delivers a message that is in flight or picks one of your scenarios.
+- **Your code never implements faults.** The engine loses requests and replies, duplicates replies and events, and delivers in any order.
+- **"Settled" is decided by the engine**: nothing in flight, and the state no longer changes after running your `settle` jobs. A system that never becomes quiet fails the built-in law `crux/settles`.
+- `always` laws run after every step. `settled` laws run each time the system settles and at the end of every run.
+- Built-in laws: `crux/no-crash`, `crux/no-leak` (a sensitive value in a log or in a non-sensitive field of an effect), `crux/settles`, `crux/pure`.
+
+</details>
+
+## The constraint score
+
+![The constraint score](../assets/en/03-constraint-score.svg)
+
+<details>
+<summary>Details</summary>
+
+- Defects are compiled into the code once, each behind a switch, so trying hundreds of them needs no rebuild.
+- A defect is **caught** when a law breaks or the code crashes. It is **not caught** when the sequence of outcomes, effects, logs or states differs from the original run while every law holds. It has **no effect** when nothing observable differs.
+- Only code that actually ran is mutated; the rest shows up as missing coverage instead.
+- Each open question has a fingerprint that survives line moves. Listing it under `accept` in `crux.config.json`, with a reason, takes it out of the score.
+- The score is relative. Its absolute value depends on the operators; its movement between two commits is what the verdict uses.
+
+</details>
+
+## Verdicts
+
+![What happens when you run crux pr](../assets/en/02-pr-pipeline.svg)
+
+<details>
+<summary>Details</summary>
+
+The zones of the changed files set a minimum. Evidence then raises it, never lowers it.
+
+| Condition | Effect |
+|---|---|
+| A gate fails on the change | blocked |
+| The score or coverage drops and a sim file changed | blocked |
+| The score or coverage drops otherwise | human |
+| The who-may-do-what matrix changed | human |
+| Verified code changed and behavior differs from the base | at least review |
+| Verified code changed and a changed line never ran | at least review |
+| A question appears that the base did not have | at least review |
+| None of the above, and only pure or docs files changed | auto |
+
+"Behavior" is the full sequence of outcomes, effects, masked logs, application state and fake-cloud state, for every run.
+
+</details>
+
+## The sandbox
+
+![Capabilities are removed, not linted](../assets/en/05-sandbox.svg)
+
+<details>
+<summary>Details</summary>
+
+- Inside the sandbox a pure file may import pure and spec files; a spec file may import spec and pure files; a sim file may import sim, pure and spec files. Edge, control, docs and unknown files cannot be loaded at all.
+- Packages must be listed in `sandbox.allowPackages`. Node built-ins are never available to project code.
+- Tripwires report the statement that was running: `Date.now() reads the wall clock at src/actions/reserve.ts:16`.
+- After the runs, a few seeds are replayed. A different result means state is kept somewhere outside the application state.
+
+</details>

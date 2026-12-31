@@ -1,146 +1,188 @@
-/**
- * Crux Core Primitives — The minimal TypeScript vocabulary of the Post-AI Normal Form.
- * Review the crux. Prove the rest.
- * No custom DSL: standard TypeScript types shared by production code, fakes, DST, and MCP surface.
- */
+/** Public data model of Crux v2. Everything that crosses a boundary is plain JSON. */
 
-export type DataClassification = 'public' | 'internal' | 'pii' | 'secret';
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+export type JsonObject = { [key: string]: Json };
 
-export type FieldClassificationMap = Record<string, DataClassification>;
+/** How sensitive a field is. Unknown fields are treated as unclassified and masked. */
+export type Level = 'public' | 'internal' | 'pii' | 'secret';
 
-/**
- * Exhaustive distributed call outcome.
- * Every outgoing partner cloud call MUST handle `ambiguous_timeout`.
- */
-export type CallOutcome<T> =
-  | { status: 'ok'; data: T }
-  | { status: 'rejected'; code: string; retryable: boolean }
-  | { status: 'ambiguous_timeout' };
-
-export type Role = 'owner' | 'member' | 'viewer';
-
-export type Scope =
-  | 'courses:read'
-  | 'courses:write'
-  | 'courses:delete'
-  | 'billing:read'
-  | 'billing:refund'
-  | 'tickets:write'
-  | 'excel:run'
-  | 'gdpr:erase'
-  | (string & {});
-
-/**
- * Explicit typed Principal distinguishing humans, delegated AI agents, webhooks, and system jobs.
- */
-export type Principal =
-  | { actor: 'user'; userId: string; orgId: string; role: Role }
-  | {
-      actor: 'agent';
-      agentId: string;
-      delegatedBy: string;
-      orgId: string;
-      scopes: readonly Scope[];
-      approvalToken?: string;
-    }
-  | {
-      actor: 'webhook';
-      provider: 'stripe' | 'video' | 'excel' | (string & {});
-      verifiedSignature: boolean;
-    }
-  | { actor: 'system'; job: 'reconciler' | 'gdpr_purge' | 'cron' | (string & {}) };
-
-export interface ConsentFlags {
-  readonly analytics: boolean;
-  readonly marketing: boolean;
-}
-
-export type RuntimeEnv = 'dst' | 'preview' | 'staging' | 'prod';
-
-/**
- * Immutable ExecutionContext carried across every surface -> sync -> cloud boundary.
- */
-export interface ExecutionContext {
-  readonly traceId: string;
-  readonly causationId: string;
-  readonly principal: Principal;
-  readonly orgId: string;
-  readonly consentFlags: ConsentFlags;
-  readonly env: RuntimeEnv;
-}
-
-export interface AsyncPropagationMetadata {
-  readonly traceId: string;
-  readonly env: RuntimeEnv;
-  readonly idempotencyKey: string;
-  readonly orgId: string;
-}
-
-/**
- * Effects are strictly split into:
- * - critical: opens a tracked PendingObligation that MUST eventually settle (liveness)
- * - sink: best-effort observability/analytics effect (failure NEVER blocks business state)
- */
-export type Effect =
-  | {
-      readonly kind: 'critical';
-      readonly obligationId: string;
-      readonly idempotencyKey: string;
-      readonly cloud: string;
-      readonly command: string;
-      readonly payload: Record<string, unknown>;
-      readonly metadata: AsyncPropagationMetadata;
-      readonly version: string;
-    }
-  | {
-      readonly kind: 'sink';
-      readonly cloud: string;
-      readonly event: string;
-      readonly payload: Record<string, unknown>;
-      readonly requiresConsent: boolean;
-    };
-
-export interface PendingObligation {
+/** Who is asking. Generic on purpose: no domain-specific scopes live in the kernel. */
+export interface Principal {
+  readonly kind: 'user' | 'agent' | 'webhook' | 'system' | 'anonymous';
   readonly id: string;
-  readonly cloud: string;
-  readonly command: string;
-  readonly payload: Record<string, unknown>;
-  readonly idempotencyKey: string;
-  readonly version: string;
-  readonly createdAtStep: number;
-  status: 'pending' | 'settled' | 'compensated';
-  attempts: number;
+  /** Tenant the principal belongs to (users and agents). */
+  readonly tenant?: string;
+  readonly roles?: readonly string[];
+  readonly scopes?: readonly string[];
+  /** Webhooks: was the signature verified at the edge? */
+  readonly verified?: boolean;
+  /** Agents: did a human approve this delegation? */
+  readonly approved?: boolean;
 }
 
-export interface PolicyDecision {
-  readonly effect: 'permit' | 'forbid';
+export interface Decision {
+  readonly allow: boolean;
   readonly reason: string;
 }
 
-export type LawKind = 'safety' | 'security' | 'gdpr' | 'liveness';
+export type Policy = (who: Principal, action: string, tenant: string) => Decision;
 
-export interface LawDefinition<W> {
+/** A request to the outside world, described as data. The kernel never performs I/O. */
+export interface Effect {
+  readonly cloud: string;
+  readonly op: string;
+  readonly input: JsonObject;
+  /** Idempotency key: the same key must never produce two side effects. */
+  readonly key: string;
+  /** Action that receives the result as `{ key, status, result }`. Omit for fire-and-forget. */
+  readonly reply?: string;
+}
+
+/** What a reply action receives when the effect has completed, failed, or timed out. */
+export interface EffectReply {
+  readonly key: string;
+  readonly status: 'ok' | 'error' | 'timeout';
+  readonly result: Json;
+}
+
+export interface Ctx {
+  readonly who: Principal;
+  readonly tenant: string;
+  /** Logical clock, supplied by the runtime. Never read the wall clock in an action. */
+  readonly now: number;
+  /** Monotonic dispatch counter, usable to build deterministic identifiers. */
+  readonly seq: number;
+}
+
+export interface Step<S> {
+  readonly state: S;
+  /** Short machine-readable result, e.g. "reserved" or "sold_out". */
+  readonly outcome: string;
+  readonly effects?: readonly Effect[];
+  readonly log?: readonly JsonObject[];
+}
+
+export interface ActionDef<S> {
   readonly name: string;
-  readonly kind: LawKind;
-  readonly description: string;
-  /** Returns true if satisfied, or a human-readable violation string if broken. */
-  readonly check: (world: W) => true | string;
+  readonly about: string;
+  // Inputs are validated by the action itself; the kernel only guarantees JSON.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  readonly run: (state: S, input: any, ctx: Ctx) => Step<S>;
 }
 
-export interface TelemetryEvent {
-  readonly step: number;
-  readonly traceId: string;
-  readonly actor: Principal['actor'];
+export interface CloudDef {
+  readonly name: string;
+  readonly about: string;
+  readonly ops: readonly string[];
+  /** Every field that may be sent to this cloud, with its sensitivity. */
+  readonly fields: Readonly<Record<string, Level>>;
+}
+
+/** What the last dispatch did. Lets laws talk about *who* changed the state. */
+export interface LastStep {
   readonly action: string;
-  readonly outcome: 'applied' | 'denied' | 'deduped' | 'fault_injected' | 'reconciled';
-  readonly redactedPayload: Record<string, unknown>;
+  readonly input: JsonObject;
+  readonly who: Principal;
+  readonly tenant: string;
+  readonly outcome: string;
+  readonly denied: boolean;
+  readonly changed: boolean;
 }
 
-export interface McpWidgetManifest {
+/** Everything a law may look at. */
+export interface World<S> {
+  readonly state: S;
+  /** State of each simulated cloud, keyed by cloud name. */
+  readonly clouds: Readonly<Record<string, unknown>>;
+  /** Log records already masked by the kernel. */
+  readonly logs: readonly JsonObject[];
+  readonly now: number;
+  readonly last?: LastStep;
+}
+
+export interface LawDef<S> {
   readonly id: string;
-  readonly resourceUri: `ui://${string}`;
-  readonly mimeType: 'text/html;profile=mcp-app';
-  readonly allowedDomains: readonly string[];
-  readonly canonicalStates: readonly ('idle' | 'pending' | 'settled' | 'rejected' | 'ambiguous_timeout')[];
-  readonly hasTextFallback: boolean;
+  /** One plain sentence a non-developer can approve. */
+  readonly statement: string;
+  /** `always`: after every step. `settled`: once nothing is in flight any more. */
+  readonly when: 'always' | 'settled';
+  readonly check: (world: World<S>) => true | string;
+}
+
+export interface AppDef<S> {
+  readonly name: string;
+  /** Default tenant used by simulations and the policy matrix. */
+  readonly tenant: string;
+  readonly init: () => S;
+  readonly actions: readonly ActionDef<S>[];
+  readonly policy: Policy;
+  /** Named principals used by the policy matrix and by scenarios. */
+  readonly personas: Readonly<Record<string, Principal>>;
+  /** Actions reachable without a tenant match (public endpoints). Empty by default. */
+  readonly open?: readonly string[];
+  readonly clouds: readonly CloudDef[];
+  /** Sensitivity of fields that appear in action inputs and logs. */
+  readonly fields?: Readonly<Record<string, Level>>;
+  readonly laws: readonly LawDef<S>[];
+}
+
+export interface Command {
+  readonly action: string;
+  readonly input?: JsonObject;
+  readonly who: Principal;
+  readonly tenant?: string;
+}
+
+export class CruxError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'CruxError';
+  }
+}
+
+const BRAND = Symbol.for('crux.v2.brand');
+
+export function brand<T extends object>(value: T, kind: string): T {
+  Object.defineProperty(value, BRAND, { value: kind, enumerable: false });
+  return Object.freeze(value);
+}
+
+export function brandOf(value: unknown): string | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  return (value as Record<symbol, string>)[BRAND];
+}
+
+export function defineAction<S>(def: ActionDef<S>): ActionDef<S> {
+  return Object.freeze({ ...def });
+}
+
+export function defineCloud(def: CloudDef): CloudDef {
+  return Object.freeze({ ...def, ops: Object.freeze([...def.ops]), fields: Object.freeze({ ...def.fields }) });
+}
+
+export function defineLaw<S>(def: LawDef<S>): LawDef<S> {
+  return Object.freeze({ ...def });
+}
+
+export function defineApp<S>(def: AppDef<S>): AppDef<S> {
+  const names = new Set<string>();
+  for (const action of def.actions) {
+    if (names.has(action.name)) throw new CruxError('bad_app', `Duplicate action "${action.name}".`);
+    names.add(action.name);
+  }
+  const lawIds = new Set<string>();
+  for (const law of def.laws) {
+    if (law.id.startsWith('crux/')) {
+      throw new CruxError('bad_app', `Law id "${law.id}" uses the reserved "crux/" prefix.`);
+    }
+    if (lawIds.has(law.id)) throw new CruxError('bad_app', `Duplicate law "${law.id}".`);
+    lawIds.add(law.id);
+  }
+  for (const name of def.open ?? []) {
+    if (!names.has(name)) throw new CruxError('bad_app', `Open action "${name}" is not declared.`);
+  }
+  return brand({ ...def }, 'app');
 }
