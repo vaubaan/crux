@@ -18,6 +18,7 @@ import { containment } from '../src/verify/contain.js';
 import { ownUnit } from '../src/verify/rust.js';
 import { loadConfig } from '../src/verify/zones.js';
 import { copyExample, copyRustExample, edit, EXAMPLE, exampleRepo, has, PYTHON_EXAMPLE, RUST_EXAMPLE } from './helpers.js';
+import { addWaitlist, FULL_CHECK, type Lang } from './waitlist.js';
 
 const python = has('python3');
 const rust = has('cargo');
@@ -103,6 +104,37 @@ test('an outside part and its environment behave the same in the three languages
   assert.match(laws(bug), /First: \[crux\/outside-untouched\] ticket\.reserve changed "capacity", a part owned elsewhere \(Seats of the venue/);
   assert.equal(laws(changed(() => copyExample(PYTHON_EXAMPLE), venue('python', true))), laws(bug));
   assert.equal(laws(changed(copyRustExample, venue('rust', true))), laws(bug));
+});
+
+// Several apps. The waiting list is added to each example, in its own language: each app
+// gives the same runs in the three, and the same bug breaks the same law with the same
+// words, the app named in front.
+function twoApps(lang: Lang, bug: boolean): (dir: string) => void {
+  return (dir) => {
+    addWaitlist(dir, lang);
+    if (bug) edit(dir, FULL_CHECK[lang].file, FULL_CHECK[lang].from, FULL_CHECK[lang].to);
+  };
+}
+
+test('several apps in one project behave the same in the three languages', { skip: !python || !rust }, () => {
+  const copies: Record<Lang, () => string> = { ts: copyExample, python: () => copyExample(PYTHON_EXAMPLE), rust: copyRustExample };
+  const ts = changed(copies.ts, twoApps('ts', false));
+  assert.ok(ts.ok, failing(ts));
+  assert.deepEqual(ts.apps.map((app) => app.name), ['ticket-box', 'waitlist']);
+  assert.deepEqual(ts.apps[0]!.report.sim!.digests, typescript().report.sim!.digests, 'the box office runs as it does alone');
+  for (const lang of ['python', 'rust'] as const) {
+    const other = changed(copies[lang], twoApps(lang, false));
+    assert.ok(other.ok, `${lang}: ${failing(other)}`);
+    for (const [i, app] of other.apps.entries()) {
+      assert.equal(app.name, ts.apps[i]!.name);
+      assert.deepEqual(app.report.sim!.digests, ts.apps[i]!.report.sim!.digests, `${lang}, ${app.name}: same seeds, same behavior, step for step`);
+    }
+  }
+  const laws = (result: CheckResult): string => result.gates.find((gate) => gate.id === 'laws')!.detail;
+  const bug = changed(copies.ts, twoApps('ts', true));
+  assert.match(laws(bug), /^\[waitlist\] \d+ of 150 runs broke a law\. First: \[waitlist-bounded\] 3 buyers wait for 2 seats/);
+  assert.equal(laws(changed(copies.python, twoApps('python', true))), laws(bug));
+  assert.equal(laws(changed(copies.rust, twoApps('rust', true))), laws(bug));
 });
 
 // --- Python -----------------------------------------------------------------------------

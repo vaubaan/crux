@@ -78,7 +78,7 @@ function main(job: RunnerJob): RunnerReport {
   try {
     const boot = transport({
       root,
-      sim: job.config.sim,
+      sim: job.app.sim,
       zones: zonesOf(root, job),
       allowPackages: job.config.sandbox.allowPackages,
       mutation: job.mutation,

@@ -44,6 +44,7 @@ Les règles de `crux pr` viennent de la base. Un changement peut tout de même r
 | Clé | Sens | Défaut |
 |---|---|---|
 | `sim` | L'entrée de la simulation. Son extension choisit le langage : un module `.ts` dont l'export par défaut est `defineSim(...)`, un module `.py` avec une variable `sim`, ou un fichier `.rs` d'une crate qui appelle `crux::export!` | `src/sim.ts` |
+| `apps` | À la place de `sim`, les [apps du projet](2-adopt.md#apps) : `[{ "name", "sim" }]`. `name` doit être le nom de l'app que sa simulation charge. Un seul langage pour toutes ; en Python, un seul dossier pour toutes les simulations. Donner `apps` et `sim` est une erreur | une app, `sim` |
 | `zones.<zone>` | Globs (`*`, `**`, `?`). Une zone que vous listez remplace son défaut | voir ci-dessous |
 | `simulation.seeds` / `steps` / `faultRate` | Exécutions, étapes par exécution, probabilité de panne par effet | 150 / 24 / 0,3 |
 | `mutation.seeds` | Exécutions par défaut injecté | 40 |
@@ -75,6 +76,8 @@ Zones par défaut, testées dans cet ordre :
 | `coverage` | La part d'instructions pure exécutées atteint `minCoverage` |
 | `score` | Le score de contrainte atteint `minScore` |
 | `contained` | Aucun fichier de la zone edge ou hors de toute zone n'importe un fichier pure ou sim. Son détail donne la part de lignes de code par zone |
+
+Avec [plusieurs apps](2-adopt.md#apps), chaque app passe `loads`, `laws`, `pure`, `deterministic` et `not-vacuous`, et le détail commence par le nom de l'app entre crochets ; `coverage`, `score` et `contained` sont jugés une fois, pour le projet.
 
 ## API applicative
 
@@ -136,7 +139,7 @@ Law { id, statement, when: When::Always | When::Settled, check }   // fn(&World<
 Fake::new(init, handle)            // un modèle typé du fournisseur ; FakeReply::new(cloud).result(...) ou .error("pourquoi")
 Sim { app, fakes, scenarios, settle, environment }   // environment : fn(&World<S>) -> Vec<Change>, |_| vec![] s'il n'y en a pas
 Change::new("carol joins", "members", value)
-crux::export!(crate::sim::sim);    // une fois, dans src/lib.rs
+crux::export!(crate::sim::sim);    // une fois, dans src/lib.rs ; plusieurs apps : crux::export!(crate::a::sim, crate::b::sim);
 create_runtime(app, adapters, store, now)   // production: .dispatch(command), .query(command), .recover()
 ```
 
@@ -172,7 +175,7 @@ Les défauts ne sont placés que dans les fonctions des fichiers de la zone pure
 | `reasons` | Phrases en anglais et en français |
 | `files` | Chemin, statut, zone et route de chaque fichier modifié |
 | `gates` | Les portes avec leur détail |
-| `behavior` | `identical`, `different` (avec la première étape divergente), `no-base`, ou `not-run` quand aucun fichier simulé n'a changé |
+| `behavior` | `identical`, `different` (avec la première étape divergente), `no-base`, ou `not-run` quand aucun fichier simulé n'a changé. Avec plusieurs apps, la première app dont le comportement change : `firstDifference.app` la nomme |
 | `diffCoverage` | Lignes exécutables modifiées, combien ont été exécutées, et celles qui ne l'ont pas été |
 | `score` | Valeurs pour la tête et la base ; `lost`, les défauts que les lois détectaient sur la base et ne détectent plus, sur du code toujours là, sous la forme `{ fingerprint, file, line, op, before, change }` |
 | `coverage` | Taux `head` et `base` ; `uncovered.head` et `uncovered.base`, les instructions jamais exécutées ; `lost`, les instructions exécutées sur la base qui ne le sont plus, à leur ligne dans la tête |
@@ -180,6 +183,8 @@ Les défauts ne sont placés que dans les fonctions des fichiers de la zone pure
 | `questions` | Questions ouvertes avec leur exécution témoin |
 | `newQuestions` | Questions absentes de la base, sous la forme `{ fingerprint, file, line, op, before, change }` : l'empreinte survit aux déplacements de lignes, `file` et `line` sont ceux de la tête, `before` est le texte source que le défaut remplace et `change` ce qu'il devient. L'exécution témoin est dans `questions`, sous la même empreinte |
 | `warnings` | Ce qui mérite un regard dans la tête sans changer le verdict, comme dans `crux check --json` ; chacun est aussi une raison |
-| `policy` | La matrice « qui peut faire quoi » et ses changements |
+| `policy` | La matrice « qui peut faire quoi » et ses changements. Avec plusieurs apps, chaque changement porte `app`, et les matrices sont dans `apps` |
+| `apps` | Seulement avec plusieurs apps : `{ name, behavior, matrix }` pour chaque app de la tête, comparée à l'app du même nom sur la base |
+| `appsChanged` | Seulement quand le changement ajoute ou retire une app : `{ added, removed }`, par nom |
 | `rulesFrom` | `base`, ou `head` quand la base n'a pas encore de configuration |
 | `simulated`, `baseCached` | La simulation a-t-elle été relancée ; le résultat de la base vient-il du cache |

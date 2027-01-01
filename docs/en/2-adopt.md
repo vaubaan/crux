@@ -207,6 +207,47 @@ Zones you do not list keep their defaults. Run `npx crux zone <file>` to check w
 
 </details>
 
+<details id="apps">
+<summary><strong>Several apps in one project</strong></summary>
+
+One app is one key and one state. When a project has several, with their own keys, and they share domain types and helpers, list them under `apps` instead of `sim`:
+
+```json
+{
+  "version": 1,
+  "apps": [
+    { "name": "pipeline", "sim": "src/pipeline/sim.ts" },
+    { "name": "access", "sim": "src/access/sim.ts" }
+  ],
+  "zones": {
+    "spec": ["src/*/app.ts", "src/*/policy.ts", "src/*/laws/**"],
+    "sim": ["src/*/sim.ts"],
+    "pure": ["src/*/actions/**", "src/domain/**"]
+  }
+}
+```
+
+- `name` is the `name` of the app the simulation loads. A config that points at the wrong simulation does not load.
+- Each app runs in a sandbox of its own, with the same seeds. `loads`, `laws`, `pure`, `deterministic` and `not-vacuous` are passed by each app, and a gate that fails names the app (here a `waitlist` app added to the starter project, with a bug):
+
+  ```text
+    FAIL laws           [waitlist] 74 of 150 runs broke a law. First: [waitlist-bounded] 3 buyers wait for 2 seats (seed 2, step 9)
+  ```
+- `coverage` and `score` are judged once, over all the apps. A pure statement ran when one app ran it, and a file only one app loads is not "never loaded" for the others. A defect in shared code is one defect: caught when one app's laws catch it.
+- `crux pr` compares each app with the base app of the same name: behavior, and who may do what. The first difference names the app:
+
+  ```text
+    - Behavior changed in waitlist (seed 1, step 1): "user:sam leave b2 -> not_waiting" became "user:sam leave b2 -> absent".
+  ```
+- Zones, settings, gates, the sandbox and `accept` are the project's: a file has one zone, whichever app uses it.
+- The apps are in one language. In Python the simulations sit in one folder, the import root (`src/pipeline_sim.py`, `src/access_sim.py`). In Rust one crate exports them all: `crux::export!(crate::pipeline::sim::sim, crate::access::sim::sim);`.
+- Each app costs its own runs and its own defects: two apps take about twice as long, and `mutation.budgetMs` is per app.
+- The zones are read from the base, like every rule: classify a new app's files in one change, and list the app in `apps` in the next. Both changes go to a human.
+
+With one app, nothing changes: `sim` alone, or `apps` with one entry, gives the same check, the same report and the same evidence. A law still sees one state: laws across two apps do not exist.
+
+</details>
+
 ## Step 4 — Run `crux pr` in CI, report only (one hour)
 
 Copy `.github/workflows/crux.yml` from the starter project of your language and remove the `merge` job for now. Each pull request then gets a verdict and a report as a build artifact. Read them next to your usual reviews for a week or two and see whether you agree.

@@ -1,11 +1,13 @@
 /** Messages exchanged between the trusted orchestrator and the sandboxed runner. */
 import type { PolicyMatrix } from '../core/kernel.js';
 import type { Failure, SimResult } from '../sim/engine.js';
-import type { CruxConfig } from './zones.js';
+import type { AppEntry, CruxConfig } from './zones.js';
 
 export interface RunnerJob {
   readonly root: string;
   readonly config: CruxConfig;
+  /** The app this sandbox measures: one of `config.apps`. */
+  readonly app: AppEntry;
   readonly mutation: boolean;
   /** Random token echoed with the report, so simulated code cannot forge one. */
   readonly nonce?: string;

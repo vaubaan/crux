@@ -13,7 +13,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { containedGate, runCheck, uncoveredStatements, warnings, type CheckResult, type Gate, type Location } from './check.js';
+import { containedGate, runCheck, uncoveredStatements, warnings, type AppRun, type CheckResult, type Gate, type Location } from './check.js';
 import { cacheDir } from './rust.js';
 import type { MutantReport, RunnerReport } from './protocol.js';
 import { classify, loadConfig, normalize, parseConfig, strictest, ZONE_ROUTE, type CruxConfig, type Route, type Zone } from './zones.js';
@@ -60,11 +60,8 @@ export interface Evidence {
   readonly reasons: Reason[];
   readonly files: ChangedFile[];
   readonly gates: Gate[];
-  readonly behavior: {
-    status: 'identical' | 'different' | 'no-base' | 'not-run';
-    /** First step where base and head disagree. */
-    firstDifference?: { seed: number; step: number; base: string; head: string };
-  };
+  /** With several apps, the first app whose behavior changed, or the summary over the apps. */
+  readonly behavior: Behavior;
   readonly diffCoverage: { lines: number; covered: number; uncovered: { file: string; line: number }[] };
   /** `lost`: mutants caught on the base, at code still there, that the head no longer catches. */
   readonly score: { head: number | null; base: number | null; lost: NewQuestion[] };
@@ -84,9 +81,29 @@ export interface Evidence {
   readonly newQuestions: NewQuestion[];
   /** What deserves a look in the head without changing the verdict: a law that uses pure code. */
   readonly warnings: string[];
-  readonly policy: { matrix: RunnerReport['matrix']; changes: { action: string; persona: string; base: string; head: string }[] };
+  /** `matrix` is the app's with one app; with several, each app's is in `apps`, and each change names its app. */
+  readonly policy: { matrix: RunnerReport['matrix']; changes: PolicyChange[] };
   readonly app: RunnerReport['app'];
+  /** Only with several apps: each head app, compared with the base app of the same name. */
+  readonly apps?: { name: string; behavior: Behavior; matrix: RunnerReport['matrix'] }[];
+  /** Only when the change adds or removes an app: their names. */
+  readonly appsChanged?: { added: string[]; removed: string[] };
   readonly ms: number;
+}
+
+export interface Behavior {
+  status: 'identical' | 'different' | 'no-base' | 'not-run';
+  /** First step where base and head disagree; `app` names the app when the project has several. */
+  firstDifference?: { app?: string; seed: number; step: number; base: string; head: string };
+}
+
+export interface PolicyChange {
+  /** Only when the project has several apps. */
+  readonly app?: string;
+  readonly action: string;
+  readonly persona: string;
+  readonly base: string;
+  readonly head: string;
 }
 
 function git(cwd: string, args: string[], allowFailure = false): string {
@@ -145,7 +162,7 @@ function extractBase(gitRoot: string, commit: string, prefix: string): { dir: st
   return { dir: path.join(repo, prefix), cleanup: () => fs.rmSync(tmp, { recursive: true, force: true }) };
 }
 
-function compareBehavior(base: RunnerReport, head: RunnerReport): Evidence['behavior'] {
+function compareBehavior(base: RunnerReport, head: RunnerReport): Behavior {
   const a = base.sim!;
   const b = head.sim!;
   for (let seed = 1; seed <= Math.max(a.seeds, b.seeds); seed++) {
@@ -160,6 +177,31 @@ function compareBehavior(base: RunnerReport, head: RunnerReport): Evidence['beha
     };
   }
   return { status: 'identical' };
+}
+
+function matrixChanges(base: RunnerReport['matrix'], head: RunnerReport['matrix']): PolicyChange[] {
+  const changes: PolicyChange[] = [];
+  if (!head || !base) return changes;
+  for (const action of new Set([...head.actions, ...base.actions])) {
+    for (const persona of new Set([...head.personas, ...base.personas])) {
+      const before = base.cells[action]?.[persona] ?? '(absent)';
+      const after = head.cells[action]?.[persona] ?? '(absent)';
+      if (before !== after) changes.push({ action, persona, base: before, head: after });
+    }
+  }
+  return changes;
+}
+
+/** Each head app against the base app of the same name. */
+function compareApps(baseRuns: AppRun[] | undefined, headRuns: AppRun[]): { name: string; behavior: Behavior; matrix: RunnerReport['matrix']; changes: PolicyChange[]; added: string[] }[] {
+  // One app on each side: they are the same app, whatever its name (as before several apps existed).
+  const single = baseRuns?.length === 1 && headRuns.length === 1;
+  return headRuns.map(({ name, report }) => {
+    const before = (single ? baseRuns[0] : baseRuns?.find((run) => run.name === name))?.report;
+    const behavior: Behavior = before?.ok && before.sim && report.ok && report.sim ? compareBehavior(before, report) : { status: 'no-base' };
+    const added = before?.matrix ? (report.matrix?.actions ?? []).filter((action) => !before.matrix!.actions.includes(action)) : before ? [] : [...(report.matrix?.actions ?? [])];
+    return { name, behavior, matrix: report.matrix, changes: matrixChanges(before?.matrix, report.matrix), added };
+  });
 }
 
 function uncoveredLines(report: RunnerReport, file: string, lines: number[]): { executable: number; uncovered: number[] } {
@@ -315,6 +357,7 @@ export function runPr(opts: { projectDir: string; base: string; mutation?: boole
   let config: CruxConfig = baseConfigText ? parseConfig(baseConfigText) : loadConfig(projectDir);
   // A change may strengthen the evidence in the same change: more seeds or steps, higher thresholds.
   let strengthened: Evidence['strengthened'] = [];
+  let headApps = config.apps;
   if (baseConfigText) {
     let headConfig: CruxConfig | undefined;
     try {
@@ -323,6 +366,9 @@ export function runPr(opts: { projectDir: string; base: string; mutation?: boole
       headConfig = undefined; // a broken or missing config in the head changes nothing here
     }
     if (headConfig) ({ config, strengthened } = strengthen(config, headConfig));
+    // The head runs the apps its own config lists: an app added is verified, an app removed is
+    // not. Either one changes crux.config.json, in the control zone: a human decides anyway.
+    if (headConfig) headApps = headConfig.apps;
   }
 
   const files: ChangedFile[] = listChanges(projectDir, mergeBase).map((change) => {
@@ -339,14 +385,14 @@ export function runPr(opts: { projectDir: string; base: string; mutation?: boole
   let baseCached = false;
   if (!simulated) {
     const { gate, containment } = containedGate(projectDir, config);
-    head = { ok: gate.ok, gates: [gate], report: { ok: true }, score: null, coverage: null, containment };
+    head = { ok: gate.ok, gates: [gate], report: { ok: true }, apps: [], score: null, coverage: null, containment };
   } else {
-    head = runCheck(projectDir, config, mutation);
+    head = runCheck(projectDir, { ...config, apps: headApps }, mutation);
     if (rulesFrom === 'base') {
       const found = cached([VERSION, process.version, mergeBase, prefix, JSON.stringify(config), String(mutation)], opts.cache !== false, () => {
         const extracted = extractBase(gitRoot, mergeBase, prefix);
         try {
-          if (!fs.existsSync(path.join(extracted.dir, config.sim))) return undefined;
+          if (!config.apps.every((app) => fs.existsSync(path.join(extracted.dir, app.sim)))) return undefined;
           const result = runCheck(extracted.dir, config, mutation);
           return result.report.ok ? result : undefined;
         } finally {
@@ -392,7 +438,9 @@ export function runPr(opts: { projectDir: string; base: string; mutation?: boole
   }
   // New actions must be added to the simulation, and they share its step budget with the old
   // ones: the loss is then a cost a human weighs, not a way to hide weaker evidence.
-  const added = (head.report.matrix?.actions ?? []).filter((action) => base?.report.matrix && !base.report.matrix.actions.includes(action));
+  const several = head.apps.length > 1 || (base?.apps.length ?? 0) > 1;
+  const compared = simulated && head.report.ok ? compareApps(base?.apps, head.apps) : [];
+  const added = base ? compared.flatMap((app) => app.added) : [];
   if (weaker && touchesSim && added.length === 0) {
     blocked = true;
     reasons.push({
@@ -408,7 +456,7 @@ export function runPr(opts: { projectDir: string; base: string; mutation?: boole
     });
   }
 
-  const behavior: Evidence['behavior'] = !simulated ? { status: 'not-run' } : base && head.report.ok && head.report.sim ? compareBehavior(base.report, head.report) : { status: 'no-base' };
+  const behavior: Behavior = !simulated ? { status: 'not-run' } : !base || !head.report.ok ? { status: 'no-base' } : summary(compared, several);
 
   let lines = 0;
   const uncovered: { file: string; line: number }[] = [];
@@ -427,18 +475,13 @@ export function runPr(opts: { projectDir: string; base: string; mutation?: boole
     ? questions.filter((q) => !known.has(q.fingerprint)).map(({ fingerprint, file, line, op, before, change }) => ({ fingerprint, file, line, op, before, change }))
     : [];
 
-  const changes: Evidence['policy']['changes'] = [];
-  const headMatrix = head.report.matrix;
-  const baseMatrix = base?.report.matrix;
-  if (headMatrix && baseMatrix) {
-    for (const action of new Set([...headMatrix.actions, ...baseMatrix.actions])) {
-      for (const persona of new Set([...headMatrix.personas, ...baseMatrix.personas])) {
-        const before = baseMatrix.cells[action]?.[persona] ?? '(absent)';
-        const after = headMatrix.cells[action]?.[persona] ?? '(absent)';
-        if (before !== after) changes.push({ action, persona, base: before, head: after });
-      }
-    }
-  }
+  const changes: PolicyChange[] = compared.flatMap((app) => (several ? app.changes.map((change) => ({ app: app.name, ...change })) : app.changes));
+  const headMatrix = several ? undefined : head.report.matrix;
+  const baseNames = (base?.apps ?? []).map((run) => run.name);
+  const headNames = head.apps.map((run) => run.name);
+  const appsChanged = base && simulated && several
+    ? { added: headNames.filter((name) => !baseNames.includes(name)), removed: baseNames.filter((name) => !headNames.includes(name)) }
+    : { added: [], removed: [] };
 
   // Routing: start from the zones, then let the evidence raise the bar. It never lowers it.
   let route: Route = floor;
@@ -480,6 +523,15 @@ export function runPr(opts: { projectDir: string; base: string; mutation?: boole
     route = 'human';
     reasons.push({ en: `Who-may-do-what changed in ${changes.length} place(s).`, fr: `La matrice des permissions change à ${changes.length} endroit(s).` });
   }
+  if (appsChanged.added.length > 0 || appsChanged.removed.length > 0) {
+    const en = [appsChanged.added.length ? `adds the app(s) ${appsChanged.added.join(', ')}` : '', appsChanged.removed.length ? `removes the app(s) ${appsChanged.removed.join(', ')}` : ''];
+    const fr = [appsChanged.added.length ? `ajoute ${appsChanged.added.join(', ')}` : '', appsChanged.removed.length ? `retire ${appsChanged.removed.join(', ')}` : ''];
+    reasons.push({
+      en: `The change ${en.filter(Boolean).join(' and ')}: only the apps on both sides are compared.`,
+      fr: `Le changement ${fr.filter(Boolean).join(' et ')} (apps) : seules les apps présentes des deux côtés sont comparées.`,
+    });
+  }
+  const seeds = (head.apps[0]?.report.sim ?? head.report.sim)?.seeds ?? config.simulation.seeds;
   if (route === 'auto' && count('pure') > 0) {
     if (behavior.status === 'no-base') {
       route = 'review';
@@ -488,8 +540,8 @@ export function runPr(opts: { projectDir: string; base: string; mutation?: boole
       route = 'review';
       const d = behavior.firstDifference!;
       reasons.push({
-        en: `Behavior changed (seed ${d.seed}, step ${d.step}): "${d.base}" became "${d.head}".`,
-        fr: `Le comportement change (graine ${d.seed}, étape ${d.step}) : « ${d.base} » devient « ${d.head} ».`,
+        en: `Behavior changed${d.app ? ` in ${d.app}` : ''} (seed ${d.seed}, step ${d.step}): "${d.base}" became "${d.head}".`,
+        fr: `Le comportement change${d.app ? ` dans ${d.app}` : ''} (graine ${d.seed}, étape ${d.step}) : « ${d.base} » devient « ${d.head} ».`,
       });
     } else if (uncovered.length > 0) {
       route = 'review';
@@ -499,8 +551,8 @@ export function runPr(opts: { projectDir: string; base: string; mutation?: boole
       });
     } else {
       reasons.push({
-        en: `Behavior is identical to the base on ${head.report.sim!.seeds} runs and every changed line ran.`,
-        fr: `Comportement identique à la base sur ${head.report.sim!.seeds} exécutions, et chaque ligne modifiée a été exécutée.`,
+        en: `Behavior is identical to the base on ${seeds} runs${several ? ` of each app` : ''} and every changed line ran.`,
+        fr: `Comportement identique à la base sur ${seeds} exécutions${several ? ` de chaque app` : ''}, et chaque ligne modifiée a été exécutée.`,
       });
     }
   }
@@ -550,6 +602,17 @@ export function runPr(opts: { projectDir: string; base: string; mutation?: boole
     warnings: warned,
     policy: { matrix: headMatrix, changes },
     app: head.report.app,
+    ...(several ? { apps: compared.map(({ name, behavior: own, matrix }) => ({ name, behavior: own, matrix })) } : {}),
+    ...(appsChanged.added.length > 0 || appsChanged.removed.length > 0 ? { appsChanged } : {}),
     ms: Date.now() - started,
   };
+}
+
+/** One app: its comparison. Several: the first app whose behavior changed, else no-base if one has none, else identical. */
+function summary(compared: { name: string; behavior: Behavior }[], several: boolean): Behavior {
+  if (!several) return compared[0]?.behavior ?? { status: 'no-base' };
+  const changed = compared.find((app) => app.behavior.status === 'different');
+  if (changed) return { status: 'different', firstDifference: { app: changed.name, ...changed.behavior.firstDifference! } };
+  if (compared.some((app) => app.behavior.status !== 'identical')) return { status: 'no-base' };
+  return { status: 'identical' };
 }

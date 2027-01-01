@@ -3,9 +3,11 @@ import type { CruxConfig } from './zones.js';
 
 export type Lang = 'ts' | 'python' | 'rust';
 
+/** All the apps of a project are in one language (`parseConfig` checks it): the first one says which. */
 export function languageOf(config: CruxConfig): Lang {
-  if (config.sim.endsWith('.py')) return 'python';
-  if (config.sim.endsWith('.rs')) return 'rust';
+  const sim = config.apps[0]!.sim;
+  if (sim.endsWith('.py')) return 'python';
+  if (sim.endsWith('.rs')) return 'rust';
   return 'ts';
 }
 

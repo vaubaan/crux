@@ -1,8 +1,10 @@
 /** Turns a sandbox report into gates: each one is a plain yes/no with a reason. */
 import { containment, type Containment } from './contain.js';
-import { runSandbox } from './sandbox.js';
-import type { RunnerReport } from './protocol.js';
+import { runSandboxes, type AppRun } from './sandbox.js';
+import type { MutantReport, MutantStatus, RunnerReport } from './protocol.js';
 import type { CruxConfig } from './zones.js';
+
+export type { AppRun } from './sandbox.js';
 
 export interface Gate {
   readonly id: 'loads' | 'laws' | 'pure' | 'deterministic' | 'not-vacuous' | 'coverage' | 'score' | 'contained';
@@ -13,7 +15,13 @@ export interface Gate {
 export interface CheckResult {
   readonly ok: boolean;
   readonly gates: Gate[];
+  /**
+   * With one app, its report. With several, the project's: coverage, mutants and purity over
+   * the union of the apps; `app`, `matrix` and `sim` belong to each app and are in `apps`.
+   */
   readonly report: RunnerReport;
+  /** Each app's own report, in the order of `apps` in the config. */
+  readonly apps: AppRun[];
   /** Share of behavior-changing mutants that a law caught (0..1). */
   readonly score: number | null;
   /** Share of pure-zone statements executed by the simulation (0..1). */
@@ -47,12 +55,12 @@ export function uncoveredStatements(report: RunnerReport): Location[] {
   return out.sort((a, b) => (a.file === b.file ? a.line - b.line : a.file < b.file ? -1 : 1));
 }
 
-export function evaluate(report: RunnerReport, config: CruxConfig, mutation: boolean): CheckResult {
-  const gates: Gate[] = [];
+/** The gates each app passes on its own: it loads, its laws hold, it is pure, deterministic and not vacuous. */
+function appGates(report: RunnerReport): Gate[] {
   if (!report.ok || !report.sim || !report.app || !report.coverage) {
-    gates.push({ id: 'loads', ok: false, detail: report.error?.message ?? 'The simulation did not load.' });
-    return { ok: false, gates, report, score: null, coverage: null };
+    return [{ id: 'loads', ok: false, detail: report.error?.message ?? 'The simulation did not load.' }];
   }
+  const gates: Gate[] = [];
   const { sim, app } = report;
   gates.push({ id: 'loads', ok: true, detail: `${app.actions.length} actions, ${app.laws.length} laws, ${app.clouds.length} clouds` });
 
@@ -85,14 +93,21 @@ export function evaluate(report: RunnerReport, config: CruxConfig, mutation: boo
     if (!sim.actions[action.name]?.applied) hollow.push(`action "${action.name}" never succeeded in any run`);
   }
   gates.push({ id: 'not-vacuous', ok: hollow.length === 0, detail: hollow.length === 0 ? 'every law was evaluated and every action succeeded at least once' : hollow.join('; ') });
+  return gates;
+}
 
-  const coverage = report.coverage.statements === 0 ? null : report.coverage.hit / report.coverage.statements;
+/** The gates judged once for the project: coverage and score, on the report of the union. */
+function projectGates(report: RunnerReport, config: CruxConfig, mutation: boolean): { gates: Gate[]; score: number | null; coverage: number | null } {
+  const gates: Gate[] = [];
+  const statements = report.coverage?.statements ?? 0;
+  const hit = report.coverage?.hit ?? 0;
+  const coverage = statements === 0 ? null : hit / statements;
   gates.push({
     id: 'coverage',
     ok: coverage !== null && coverage >= config.gates.minCoverage,
     detail: coverage === null
       ? 'no statement found in the pure zone'
-      : `${pct(coverage)} of pure statements ran (${report.coverage.hit}/${report.coverage.statements}), minimum ${pct(config.gates.minCoverage)}`,
+      : `${pct(coverage)} of pure statements ran (${hit}/${statements}), minimum ${pct(config.gates.minCoverage)}`,
   });
 
   let score: number | null = null;
@@ -106,7 +121,115 @@ export function evaluate(report: RunnerReport, config: CruxConfig, mutation: boo
       detail: score === null ? `no mutant could be decided (${parts})` : `constraint score ${pct(score)}, minimum ${pct(config.gates.minScore)} (${parts})`,
     });
   }
-  return { ok: gates.every((gate) => gate.ok), gates, report, score, coverage };
+  return { gates, score, coverage };
+}
+
+/** The gates of a project with one app. */
+export function evaluate(report: RunnerReport, config: CruxConfig, mutation: boolean): CheckResult {
+  return evaluateApps([{ name: report.app?.name ?? '', report }], config, mutation);
+}
+
+/**
+ * The gates of a project. Each app passes `loads`, `laws`, `pure`, `deterministic` and
+ * `not-vacuous` on its own, and the gate names the app that fails it; `coverage` and `score`
+ * are judged once, on the union. With one app, every gate reads exactly as it always has.
+ */
+export function evaluateApps(runs: AppRun[], config: CruxConfig, mutation: boolean): CheckResult {
+  const several = runs.length > 1;
+  const report = several ? unite(runs) : runs[0]!.report;
+  const perApp = runs.map((run) => ({ name: run.name, gates: appGates(run.report) }));
+  const loaded = runs.every((run) => run.report.ok && run.report.sim && run.report.app && run.report.coverage);
+  const gates: Gate[] = [];
+  const ids = loaded ? (['loads', 'laws', 'pure', 'deterministic', 'not-vacuous'] as const) : (['loads'] as const);
+  for (const id of ids) {
+    const found = perApp.map(({ name, gates: own }) => ({ name, gate: own.find((gate) => gate.id === id) })).filter((entry) => entry.gate);
+    if (!several) {
+      gates.push(found[0]!.gate!);
+      continue;
+    }
+    const failing = found.filter((entry) => !entry.gate!.ok);
+    const shown = failing.length > 0 ? failing : found;
+    gates.push({ id, ok: failing.length === 0, detail: shown.map((entry) => `[${entry.name}] ${entry.gate!.detail}`).join('; ') });
+  }
+  if (!loaded) return { ok: false, gates, report, apps: runs, score: null, coverage: null };
+  const judged = projectGates(report, config, mutation);
+  gates.push(...judged.gates);
+  return { ok: gates.every((gate) => gate.ok), gates, report, apps: runs, score: judged.score, coverage: judged.coverage };
+}
+
+/** Which result of a mutant wins when two apps reached it: a catch, then a difference, then the rest. */
+const STRONGEST: readonly MutantStatus[] = ['killed', 'survived', 'accepted', 'inert', 'skipped', 'unreached'];
+
+/**
+ * The project's report, over every app. A statement is one place in one file: it ran when one
+ * app ran it. A mutant is one fingerprint: caught when one app's laws caught it; otherwise not
+ * caught when one app saw a difference; otherwise without effect. A file only one app loads
+ * is counted once, from that app, and not as "never loaded" by the others.
+ */
+export function unite(runs: AppRun[]): RunnerReport {
+  const reports = runs.map((run) => run.report);
+  // Two statements can span the same lines: each one is its span and its rank among them.
+  const files: Record<string, [number, number, number][]> = {};
+  const seen = new Map<string, [number, number, number]>();
+  for (const report of reports) {
+    for (const [file, statements] of Object.entries(report.coverage?.files ?? {})) {
+      const into = (files[file] ??= []);
+      const rank = new Map<string, number>();
+      for (const [line, endLine, hit] of statements) {
+        const span = `${line}:${endLine}`;
+        const nth = rank.get(span) ?? 0;
+        rank.set(span, nth + 1);
+        const key = `${file}|${span}|${nth}`;
+        const there = seen.get(key);
+        if (!there) {
+          const statement: [number, number, number] = [line, endLine, hit];
+          seen.set(key, statement);
+          into.push(statement);
+        } else if (hit) {
+          there[2] = 1;
+        }
+      }
+    }
+  }
+  let statements = 0;
+  let hit = 0;
+  for (const list of Object.values(files)) {
+    list.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    statements += list.length;
+    hit += list.filter((statement) => statement[2]).length;
+  }
+
+  const byFingerprint = new Map<string, MutantReport>();
+  for (const report of reports) {
+    for (const mutant of report.mutation?.mutants ?? []) {
+      const kept = byFingerprint.get(mutant.fingerprint);
+      if (!kept || STRONGEST.indexOf(mutant.status) < STRONGEST.indexOf(kept.status)) byFingerprint.set(mutant.fingerprint, mutant);
+    }
+  }
+  const mutants = [...byFingerprint.values()];
+  const counts = { killed: 0, survived: 0, accepted: 0, inert: 0, unreached: 0, skipped: 0 };
+  const lawKills: Record<string, number> = {};
+  for (const mutant of mutants) {
+    counts[mutant.status]++;
+    if (mutant.killedBy) lawKills[mutant.killedBy] = (lawKills[mutant.killedBy] ?? 0) + 1;
+  }
+  const decided = counts.killed + counts.survived;
+  const mutated = reports.some((report) => report.mutation);
+
+  const purity: NonNullable<RunnerReport['purity']> = [];
+  for (const report of reports) {
+    for (const found of report.purity ?? []) {
+      if (!purity.some((p) => p.what === found.what && p.file === found.file && p.line === found.line)) purity.push(found);
+    }
+  }
+  return {
+    ok: reports.every((report) => report.ok),
+    purity,
+    deterministic: reports.every((report) => report.deterministic === true),
+    coverage: { statements, hit, files },
+    ...(mutated ? { mutation: { total: mutants.length, ...counts, score: decided === 0 ? null : counts.killed / decided, lawKills, mutants } } : {}),
+    ms: reports.reduce((sum, report) => sum + (report.ms ?? 0), 0),
+  };
 }
 
 /** The static part of a check: nothing is run, only imports and line counts are read. */
@@ -125,7 +248,7 @@ export function containedGate(projectDir: string, config: CruxConfig): { gate: G
 }
 
 export function runCheck(projectDir: string, config: CruxConfig, mutation = true): CheckResult {
-  const result = evaluate(runSandbox({ root: projectDir, config, mutation }), config, mutation);
+  const result = evaluateApps(runSandboxes({ root: projectDir, config, mutation }), config, mutation);
   if (!result.report.ok) return result;
   const { gate, containment: found } = containedGate(projectDir, config);
   const gates = [...result.gates, gate];

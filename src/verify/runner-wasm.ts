@@ -13,6 +13,8 @@ interface Api {
   memory: WebAssembly.Memory;
   crux_alloc: (len: number) => number;
   crux_call: (pointer: number, len: number) => bigint;
+  /** Chooses which of the exported simulations answers from now on, by app name. */
+  crux_select: (pointer: number, len: number) => bigint;
   crux_mutant: (id: number) => void;
   crux_hits: () => bigint;
   crux_panic: () => bigint;
@@ -40,6 +42,15 @@ function main(job: RunnerJob): RunnerReport {
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
 
+  // A crate may export several simulations, one per app: this job's app answers. A fresh
+  // instance (after a panic) starts from the first one again, so it is chosen each time.
+  const select = (): Reply => {
+    const choice = encoder.encode(JSON.stringify({ app: job.app.name ?? null }));
+    const at = api.crux_alloc(choice.length);
+    new Uint8Array(api.memory.buffer, at, choice.length).set(choice);
+    return JSON.parse(decoder.decode(bytes(api.crux_select(at, choice.length)))) as Reply;
+  };
+
   const transport: Transport = (request) => {
     if (request.op === 'mutant') {
       active = request.id as number;
@@ -66,11 +77,14 @@ function main(job: RunnerJob): RunnerReport {
         // the trapped instance may not answer at all
       }
       api = new WebAssembly.Instance(module, {}).exports as unknown as Api;
+      select();
       api.crux_mutant(active);
       return { e: `panic: ${message || (error instanceof Error ? error.message : String(error))}` };
     }
   };
 
+  const selected = select();
+  if (selected.e !== undefined) return fail('bad_sim', selected.e);
   const described = transport({ op: 'describe' });
   if (described.e !== undefined) return fail('bad_sim', described.e);
   const subject = remoteSubject(transport, described.r as Description, {

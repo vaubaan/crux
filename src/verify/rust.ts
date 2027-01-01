@@ -161,7 +161,7 @@ export function buildRust(root: string, config: CruxConfig, mutation: boolean): 
   const fail = (kind: string, message: string): RustBuild => ({ ok: false, error: { kind, message } });
   const manifest = path.join(root, 'Cargo.toml');
   if (!fs.existsSync(manifest)) return fail('load_failed', 'Rust projects need a Cargo.toml next to crux.config.json.');
-  if (!fs.existsSync(path.join(root, config.sim))) return fail('no_sim', `Simulation entry "${config.sim}" does not exist.`);
+  // Each app's simulation file is checked when that app runs: one missing file fails that app only.
   const instrument = loadInstrumenter();
   if (typeof instrument === 'string') return fail('load_failed', instrument);
 
@@ -250,7 +250,7 @@ export function buildRust(root: string, config: CruxConfig, mutation: boolean): 
     return fail('load_failed', `The project does not build to WebAssembly.\n${lastErrors}`);
   }
   if (WebAssembly.Module.exports(new WebAssembly.Module(fs.readFileSync(wasm))).every((entry) => entry.name !== 'crux_call')) {
-    return fail('bad_sim', 'The crate exports no simulation: add `crux::export!(crate::sim::sim);` to src/lib.rs and `crate-type = ["cdylib", "rlib"]` to Cargo.toml.');
+    return fail('bad_sim', 'The crate exports no simulation: add `crux::export!(crate::sim::sim);` to src/lib.rs (one path per app) and `crate-type = ["cdylib", "rlib"]` to Cargo.toml.');
   }
   const runDir = path.join(cacheDir(), 'run', randomBytes(8).toString('hex'));
   fs.mkdirSync(runDir, { recursive: true });

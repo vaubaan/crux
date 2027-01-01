@@ -97,7 +97,7 @@ const CSS = `
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:960px;margin:0 auto;padding:32px 20px 64px}
 h1{font-size:15px;font-weight:600;color:var(--soft);margin:0 0 12px;letter-spacing:.02em}
-h2{font-size:17px;margin:36px 0 10px}
+h2{font-size:17px;margin:36px 0 10px}h3{font-size:15px;margin:18px 0 8px}
 p{margin:6px 0}.soft{color:var(--soft)}
 .verdict{border-left:6px solid var(--v);background:var(--card);border-radius:8px;padding:18px 22px}
 .verdict b{display:block;font-size:26px;color:var(--v);line-height:1.2}
@@ -144,22 +144,26 @@ export function renderReport(evidence: Evidence, lang: Lang = 'en'): string {
   const gates = evidence.gates
     .map((gate) => `<tr><td class="${gate.ok ? 'ok' : 'ko'}">${gate.ok ? '✓' : '✗'}</td><td><b>${esc(gate.id)}</b></td><td>${esc(gate.detail)}</td></tr>`)
     .join('');
-  const matrix = evidence.policy.matrix;
-  const changed = new Set(evidence.policy.changes.map((change) => `${change.action}|${change.persona}`));
-  const matrixHtml = matrix
-    ? `<div class="scroll"><table><tr><th></th>${matrix.personas.map((p) => `<th>${esc(p)}</th>`).join('')}</tr>${matrix.actions
-        .map(
-          (action) =>
-            `<tr><td><code>${esc(action)}</code></td>${matrix.personas
-              .map((persona) => {
-                const cell = matrix.cells[action]?.[persona] ?? '';
-                const cls = [cell === 'allow' ? 'ok' : 'soft', changed.has(`${action}|${persona}`) ? 'changed' : ''].join(' ');
-                return `<td class="${cls}">${cell === 'allow' ? `✓ ${t.allow}` : esc(cell)}</td>`;
-              })
-              .join('')}</tr>`,
-        )
-        .join('')}</table></div>`
-    : '';
+  const changed = new Set(evidence.policy.changes.map((change) => `${change.app ?? ''}|${change.action}|${change.persona}`));
+  const table = (matrix: Evidence['policy']['matrix'], app = ''): string =>
+    matrix
+      ? `<div class="scroll"><table><tr><th></th>${matrix.personas.map((p) => `<th>${esc(p)}</th>`).join('')}</tr>${matrix.actions
+          .map(
+            (action) =>
+              `<tr><td><code>${esc(action)}</code></td>${matrix.personas
+                .map((persona) => {
+                  const cell = matrix.cells[action]?.[persona] ?? '';
+                  const cls = [cell === 'allow' ? 'ok' : 'soft', changed.has(`${app}|${action}|${persona}`) ? 'changed' : ''].join(' ');
+                  return `<td class="${cls}">${cell === 'allow' ? `✓ ${t.allow}` : esc(cell)}</td>`;
+                })
+                .join('')}</tr>`,
+          )
+          .join('')}</table></div>`
+      : '';
+  // Several apps: one matrix each, under the app's name.
+  const matrixHtml = evidence.apps
+    ? evidence.apps.map((app) => `<h3><code>${esc(app.name)}</code></h3>${table(app.matrix, app.name)}`).join('')
+    : table(evidence.policy.matrix);
   const number = (label: string, value: string, help: string): string =>
     `<div class="card"><div class="soft">${label}</div><div class="num">${value}</div><div class="soft">${help}</div></div>`;
   const dc = evidence.diffCoverage;
@@ -172,7 +176,7 @@ export function renderReport(evidence: Evidence, lang: Lang = 'en'): string {
 <h2>${t.numbers}</h2><div class="grid">
 ${number(t.score, pct(evidence.score.head), `${t.scoreHelp} · ${t.base} ${pct(evidence.score.base)}`)}
 ${number(t.coverage, pct(evidence.coverage.head), `${t.coverageHelp} · ${t.base} ${pct(evidence.coverage.base)}`)}
-${number(t.behavior, t.behaviorValue[evidence.behavior.status], evidence.behavior.firstDifference ? esc(`${evidence.behavior.firstDifference.base} → ${evidence.behavior.firstDifference.head}`) : '&nbsp;')}
+${number(t.behavior, t.behaviorValue[evidence.behavior.status], evidence.behavior.firstDifference ? esc(`${evidence.behavior.firstDifference.app ? `${evidence.behavior.firstDifference.app}: ` : ''}${evidence.behavior.firstDifference.base} → ${evidence.behavior.firstDifference.head}`) : '&nbsp;')}
 ${number(t.diffCoverage, `${dc.covered}/${dc.lines}`, dc.uncovered[0] ? esc(`${dc.uncovered[0].file}:${dc.uncovered[0].line}`) : '&nbsp;')}
 </div>
 <h2>${t.questions} (${evidence.questions.length})</h2><p class="soft">${t.questionsHelp}</p>${questions}

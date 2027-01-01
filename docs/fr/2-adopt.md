@@ -207,6 +207,47 @@ Les zones que vous ne listez pas gardent leurs valeurs par défaut. Lancez `npx 
 
 </details>
 
+<details id="apps">
+<summary><strong>Plusieurs apps dans un projet</strong></summary>
+
+Une app, c'est une clé et un état. Quand un projet en a plusieurs, chacune avec ses clés, et qu'elles partagent des types et des fonctions du domaine, listez-les sous `apps` au lieu de `sim` :
+
+```json
+{
+  "version": 1,
+  "apps": [
+    { "name": "pipeline", "sim": "src/pipeline/sim.ts" },
+    { "name": "access", "sim": "src/access/sim.ts" }
+  ],
+  "zones": {
+    "spec": ["src/*/app.ts", "src/*/policy.ts", "src/*/laws/**"],
+    "sim": ["src/*/sim.ts"],
+    "pure": ["src/*/actions/**", "src/domain/**"]
+  }
+}
+```
+
+- `name` est le `name` de l'app que la simulation charge. Une configuration qui pointe vers la mauvaise simulation ne se charge pas.
+- Chaque app tourne dans son propre bac à sable, avec les mêmes graines. Chaque app passe `loads`, `laws`, `pure`, `deterministic` et `not-vacuous`, et une porte qui échoue nomme l'app (ici une app `waitlist` ajoutée au projet de départ, avec un bug) :
+
+  ```text
+    FAIL laws           [waitlist] 74 of 150 runs broke a law. First: [waitlist-bounded] 3 buyers wait for 2 seats (seed 2, step 9)
+  ```
+- `coverage` et `score` sont jugés une fois, sur toutes les apps. Une instruction pure a été exécutée quand une app l'a exécutée, et un fichier qu'une seule app charge n'est pas « jamais chargé » pour les autres. Un défaut dans du code partagé est un seul défaut : détecté quand les lois d'une app le détectent.
+- `crux pr` compare chaque app à l'app du même nom sur la base : le comportement, et qui peut faire quoi. La première différence nomme l'app :
+
+  ```text
+    - Le comportement change dans waitlist (graine 1, étape 1) : « user:sam leave b2 -> not_waiting » devient « user:sam leave b2 -> absent ».
+  ```
+- Les zones, les réglages, les portes, le bac à sable et `accept` sont ceux du projet : un fichier a une zone, quelle que soit l'app qui l'utilise.
+- Les apps sont dans un seul langage. En Python, les simulations sont dans un même dossier, la racine des imports (`src/pipeline_sim.py`, `src/access_sim.py`). En Rust, une crate les exporte toutes : `crux::export!(crate::pipeline::sim::sim, crate::access::sim::sim);`.
+- Chaque app coûte ses propres exécutions et ses propres défauts : deux apps prennent environ deux fois plus de temps, et `mutation.budgetMs` vaut pour chaque app.
+- Les zones sont lues sur la base, comme toute règle : classez les fichiers d'une nouvelle app dans un changement, et listez l'app dans `apps` dans le suivant. Les deux changements vont à un humain.
+
+Avec une seule app, rien ne change : `sim` seul, ou `apps` avec une entrée, donne la même vérification, le même rapport et les mêmes preuves. Une loi voit toujours un seul état : il n'y a pas de loi sur deux apps.
+
+</details>
+
 ## Étape 4 — Lancer `crux pr` en CI, en lecture seule (une heure)
 
 Copiez `.github/workflows/crux.yml` depuis le projet de départ de votre langage et retirez le job `merge` pour l'instant. Chaque PR reçoit alors un verdict et un rapport en artefact de build. Lisez-les à côté de vos relectures habituelles pendant une ou deux semaines, et voyez si vous êtes d'accord.

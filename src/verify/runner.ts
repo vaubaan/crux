@@ -163,14 +163,14 @@ async function main(): Promise<RunnerReport> {
   });
 
   // --- load the simulation -------------------------------------------------------------
-  const entry = path.join(root, config.sim);
+  const entry = path.join(root, job.app.sim);
   if (!fs.existsSync(entry)) {
-    return { ok: false, error: { kind: 'no_sim', message: `Simulation entry "${config.sim}" does not exist.` } };
+    return { ok: false, error: { kind: 'no_sim', message: `Simulation entry "${job.app.sim}" does not exist.` } };
   }
   const mod = (await import(pathToFileURL(entry).href)) as Record<string, unknown>;
   const sim = (mod.default ?? mod.sim) as SimDef<unknown>;
   if (brandOf(sim) !== 'sim') {
-    return { ok: false, error: { kind: 'bad_sim', message: `"${config.sim}" must default-export defineSim(...).` } };
+    return { ok: false, error: { kind: 'bad_sim', message: `"${job.app.sim}" must default-export defineSim(...).` } };
   }
 
   // --- measure -------------------------------------------------------------------------

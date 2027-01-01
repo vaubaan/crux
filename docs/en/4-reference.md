@@ -44,6 +44,7 @@ The rules of `crux pr` come from the base. A change may still raise these settin
 | Key | Meaning | Default |
 |---|---|---|
 | `sim` | The simulation entry. Its extension selects the language: a `.ts` module that default-exports `defineSim(...)`, a `.py` module with a `sim` variable, or a `.rs` file of a crate that calls `crux::export!` | `src/sim.ts` |
+| `apps` | Instead of `sim`, the [apps of the project](2-adopt.md#apps): `[{ "name", "sim" }]`. `name` must be the name of the app its simulation loads. One language for all; in Python, one folder for all the simulations. Giving `apps` and `sim` is an error | one app, `sim` |
 | `zones.<zone>` | Globs (`*`, `**`, `?`). A zone you list replaces its default | see below |
 | `simulation.seeds` / `steps` / `faultRate` | Runs, steps per run, probability of a fault per effect | 150 / 24 / 0.3 |
 | `mutation.seeds` | Runs per injected defect | 40 |
@@ -75,6 +76,8 @@ Default zones, tested in this order:
 | `coverage` | The share of pure statements that ran is at least `minCoverage` |
 | `score` | The constraint score is at least `minScore` |
 | `contained` | No file in the edge zone or outside every zone imports a pure or sim file. Its detail gives the share of source lines per zone |
+
+With [several apps](2-adopt.md#apps), each app passes `loads`, `laws`, `pure`, `deterministic` and `not-vacuous`, and the detail starts with the app's name in brackets; `coverage`, `score` and `contained` are judged once, for the project.
 
 ## Application API
 
@@ -136,7 +139,7 @@ Law { id, statement, when: When::Always | When::Settled, check }   // fn(&World<
 Fake::new(init, handle)            // a typed model of the provider; FakeReply::new(cloud).result(...) or .error("why")
 Sim { app, fakes, scenarios, settle, environment }   // environment: fn(&World<S>) -> Vec<Change>, |_| vec![] if none
 Change::new("carol joins", "members", value)
-crux::export!(crate::sim::sim);    // once, in src/lib.rs
+crux::export!(crate::sim::sim);    // once, in src/lib.rs; several apps: crux::export!(crate::a::sim, crate::b::sim);
 create_runtime(app, adapters, store, now)   // production: .dispatch(command), .query(command), .recover()
 ```
 
@@ -172,7 +175,7 @@ Defects are placed only inside functions of pure-zone files. Loops carry an iter
 | `reasons` | Sentences in English and French |
 | `files` | Path, status, zone and route of each changed file |
 | `gates` | The gates with their detail |
-| `behavior` | `identical`, `different` (with the first differing step), `no-base`, or `not-run` when no simulated file changed |
+| `behavior` | `identical`, `different` (with the first differing step), `no-base`, or `not-run` when no simulated file changed. With several apps, the first app whose behavior changed: `firstDifference.app` names it |
 | `diffCoverage` | Changed executable lines, how many ran, and the ones that did not |
 | `score` | Values for head and base; `lost`, the defects the laws caught on the base and no longer catch, on code still there, as `{ fingerprint, file, line, op, before, change }` |
 | `coverage` | `head` and `base` ratios; `uncovered.head` and `uncovered.base`, the statements that never ran; `lost`, the statements that ran on the base and no longer run, at their head line |
@@ -180,6 +183,8 @@ Defects are placed only inside functions of pure-zone files. Loops carry an iter
 | `questions` | Open questions with their witness run |
 | `newQuestions` | Questions absent from the base, as `{ fingerprint, file, line, op, before, change }`: the fingerprint survives line moves, `file` and `line` are on the head, `before` is the source text the defect replaces and `change` what it becomes. The witness run is in `questions`, under the same fingerprint |
 | `warnings` | What deserves a look in the head without changing the verdict, as in `crux check --json`; each one is also a reason |
-| `policy` | The who-may-do-what matrix and its changes |
+| `policy` | The who-may-do-what matrix and its changes. With several apps, each change carries `app`, and the matrices are in `apps` |
+| `apps` | Only with several apps: `{ name, behavior, matrix }` for each app of the head, compared with the base app of the same name |
+| `appsChanged` | Only when the change adds or removes an app: `{ added, removed }`, by name |
 | `rulesFrom` | `base`, or `head` when the base has no configuration yet |
 | `simulated`, `baseCached` | Whether the simulation was run again; whether the base result came from the cache |

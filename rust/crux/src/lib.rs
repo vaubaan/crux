@@ -17,22 +17,29 @@ pub use model::*;
 pub use runtime::{create_runtime, Adapter, Answer, MemoryStore, ReplyAnswer, Runtime, Saved, Store, StoreStep};
 pub use serde_json::{json, Map, Value};
 
-/// Exposes a simulation to the verifier. Put `crux::export!(crate::sim::sim);` in `lib.rs`.
+/// Exposes the simulations to the verifier. Put `crux::export!(crate::sim::sim);` in `lib.rs`,
+/// or one path per app when the project has several: `crux::export!(crate::a::sim, crate::b::sim);`.
+/// The verifier chooses the one named in `crux.config.json` before anything else.
 #[macro_export]
 macro_rules! export {
-    ($make:path) => {
+    ($($make:path),+ $(,)?) => {
         #[cfg(target_arch = "wasm32")]
         mod __crux_export {
             thread_local! {
-                static HOST: Box<dyn $crate::host::Host> = Box::new($make());
+                static HOSTS: Vec<Box<dyn $crate::host::Host>> = vec![$(Box::new($make()) as Box<dyn $crate::host::Host>),+];
+                static SELECTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
             }
             #[no_mangle]
             pub extern "C" fn crux_alloc(len: usize) -> *mut u8 {
                 $crate::host::alloc(len)
             }
             #[no_mangle]
+            pub extern "C" fn crux_select(ptr: *mut u8, len: usize) -> u64 {
+                HOSTS.with(|hosts| SELECTED.with(|selected| $crate::host::select(hosts, selected, ptr, len)))
+            }
+            #[no_mangle]
             pub extern "C" fn crux_call(ptr: *mut u8, len: usize) -> u64 {
-                HOST.with(|host| $crate::host::call(host.as_ref(), ptr, len))
+                HOSTS.with(|hosts| $crate::host::call(hosts[SELECTED.with(|selected| selected.get())].as_ref(), ptr, len))
             }
             #[no_mangle]
             pub extern "C" fn crux_mutant(id: i32) {

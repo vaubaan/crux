@@ -98,7 +98,7 @@ function typescriptImports(root: string, file: string): Reach[] {
 function pythonImports(root: string, config: CruxConfig, files: string[]): Record<string, Reach[]> {
   const out: Record<string, Reach[]> = {};
   if (files.length === 0) return out;
-  const src = path.dirname(path.join(root, config.sim));
+  const src = path.dirname(path.join(root, config.apps[0]!.sim));
   const res = spawnSync(process.env.CRUX_PYTHON ?? 'python3', ['-I', '-B', IMPORTS_PY], {
     input: JSON.stringify({ src, files: files.map((file) => path.join(root, file)) }),
     encoding: 'utf8',

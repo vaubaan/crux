@@ -11,6 +11,8 @@ use serde_json::{json, Map, Value};
 
 pub trait Host {
     fn handle(&self, request: &str) -> String;
+    /// The name of the app this simulation drives.
+    fn name(&self) -> &'static str;
 }
 
 #[derive(Deserialize)]
@@ -131,6 +133,42 @@ impl<S: Serialize + DeserializeOwned> Host for Sim<S> {
         };
         reply.to_string()
     }
+
+    fn name(&self) -> &'static str {
+        self.app.name
+    }
+}
+
+/// Which exported simulation answers: the one whose app has the requested name. Without a
+/// name (a config that gives `sim` alone) the crate must export exactly one.
+pub fn choose(hosts: &[Box<dyn Host>], name: Option<&str>) -> Result<usize, String> {
+    let names = || hosts.iter().map(|host| host.name()).collect::<Vec<_>>().join(", ");
+    match name {
+        Some(name) => hosts.iter().position(|host| host.name() == name).ok_or_else(|| {
+            format!("The crate exports no simulation of the app \"{name}\" (it exports: {}). crux::export! lists one simulation per app.", names())
+        }),
+        None if hosts.len() == 1 => Ok(0),
+        None => Err(format!("The crate exports {} simulations ({}): list them in crux.config.json under \"apps\", with their names.", hosts.len(), names())),
+    }
+}
+
+/// `crux_select`: reads `{ "app": name | null }` and remembers the choice.
+pub fn select(hosts: &[Box<dyn Host>], selected: &std::cell::Cell<usize>, pointer: *mut u8, len: usize) -> u64 {
+    // The request buffer was handed out by `alloc` with exactly this capacity.
+    let request = unsafe { Vec::from_raw_parts(pointer, len, len.max(1)) };
+    let name = serde_json::from_slice::<Value>(&request).ok().and_then(|value| value["app"].as_str().map(str::to_string));
+    let reply = match choose(hosts, name.as_deref()) {
+        Ok(index) => {
+            selected.set(index);
+            json!({ "r": null })
+        }
+        Err(error) => json!({ "e": error }),
+    };
+    #[allow(static_mut_refs)]
+    unsafe {
+        RESPONSE = reply.to_string().into_bytes();
+        pack(&RESPONSE)
+    }
 }
 
 // --- WebAssembly glue: memory is owned by this side, the verifier copies in and out ------
@@ -223,6 +261,41 @@ mod tests {
         let out = answer(&sim, json!({ "op": "fake", "cloud": "bank", "state": { "calls": 0 }, "effect": effect })).unwrap();
         assert_eq!(out["error"], "bank is down");
         assert_eq!(out["cloud"]["calls"], 1);
+    }
+
+    fn counter(name: &'static str) -> Sim<Count> {
+        Sim {
+            app: App {
+                name,
+                tenant: "t",
+                init: || Count { n: 0 },
+                actions: vec![],
+                policy: |_, _, _| allow("ok"),
+                personas: vec![],
+                open: vec![],
+                clouds: vec![],
+                fields: vec![],
+                laws: vec![],
+                outside: vec![],
+            },
+            fakes: vec![],
+            scenarios: |_| vec![],
+            settle: |_| vec![],
+            environment: |_| vec![],
+        }
+    }
+
+    #[test]
+    fn the_verifier_chooses_a_simulation_by_the_name_of_its_app() {
+        let one: Vec<Box<dyn Host>> = vec![Box::new(counter("pipeline"))];
+        assert_eq!(choose(&one, None), Ok(0), "one simulation needs no name");
+        assert_eq!(choose(&one, Some("pipeline")), Ok(0));
+        let error = choose(&one, Some("access")).unwrap_err();
+        assert!(error.contains("no simulation of the app \"access\" (it exports: pipeline)"), "{error}");
+        let two: Vec<Box<dyn Host>> = vec![Box::new(counter("pipeline")), Box::new(counter("access"))];
+        assert_eq!(choose(&two, Some("access")), Ok(1));
+        let error = choose(&two, None).unwrap_err();
+        assert!(error.contains("exports 2 simulations (pipeline, access)"), "{error}");
     }
 
     #[test]
