@@ -1,6 +1,6 @@
 # Several apps in one Crux project
 
-Status: proposed, waiting for the operator (point 1047). No code yet.
+Status: accepted (point 1065), implemented.
 Origin: fwd.timeslots. Their next flows, access and drafts, are separate apps with their own
 store keys, and they share domain types and helpers with the pipeline. Step 16 of the plan.
 
@@ -99,8 +99,35 @@ one app has caught it.
 - Different settings or gates per app.
 - Mixing languages in one project.
 
-## Questions for the operator
+## Questions for the operator, and the answers (point 1065)
 
 1. `apps` with a `name` checked against the app (recommended), or a plain list of sim paths?
+   **`apps` with a checked `name`.**
 2. One score and one coverage on the union (recommended), or one per app?
+   **One score and one coverage, on the union.**
 3. Rust: several sims in one crate through `crux::export!` (recommended), or one crate per app?
+   **One crate, several sims through `crux::export!`.**
+
+## Implementation
+
+- `parseConfig` turns `sim` alone into one app without a name, and checks `apps`: a name and a
+  sim for each, names unique, one language, Python sims in one folder. Giving both is an error.
+- `runSandboxes` runs each app in its own sandbox; a Rust crate is built once for all of them.
+  An app whose simulation loads another app than the one named fails `loads`.
+- `evaluateApps` passes the per-app gates app by app and judges `coverage` and `score` on
+  `unite(...)`: a statement is its file, its lines and its rank among the statements on the same
+  lines; a mutant is its fingerprint, with the strongest result any app got (caught, then not
+  caught, then without effect). With one app the report is the app's own and no gate has a
+  prefix.
+- `crux pr` runs the head with the apps of the head's config and the base with its own; each head
+  app is compared with the base app of the same name (with one app on each side, they are the same
+  app whatever its name). `evidence.json` gains `apps` and `appsChanged`, only with several apps;
+  policy changes carry `app` then.
+- Rust: `crux::export!` takes one path or several. The module gains `crux_select`, which the
+  runner calls before anything else (and again after a panic starts a fresh instance) with the
+  name from the config; without a name the crate must export exactly one simulation.
+- Zones are read from the base, as every rule: a new app whose files need new zones is classified
+  in one change and listed in the next. Both changes go to a human (the config is a control file).
+- Tests: `tests/apps.test.ts` (config, a one-app project as today, per-app gates, the union,
+  `crux pr` per app, an app added, Rust selection) and a polyglot test that runs a second app, a
+  waiting list sharing the box office's domain code, in the three languages.
